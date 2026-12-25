@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <rect width="100" height="100" rx="22" fill="#000000" />
+  <!-- Left diagonal arm of V with rounded inner joint and vertex dot -->
+  <path
+    d="M18 22 H34 L56 64 C58.5 68.5 56.5 74 52 80 L50 84 L48 80 L18 22 Z"
+    fill="#FFFFFF"
+  />
+  <circle cx="50" cy="70.5" r="2.7" fill="#000000" />
+  <!-- Right arm separated by clean gap -->
+  <path
+    d="M57.5 62.5 L68 42.5 L78.5 47.5 L64.5 72.5 C61.5 68.5 59.5 65.5 57.5 62.5 Z"
+    fill="#FFFFFF"
+  />
+  <!-- Speech bubble at top right of V -->
+  <path
+    d="M74 22 C81.5 22 87 26.8 87 33.2 C87 36.2 85.7 38.9 83.5 40.9 L85.5 46.2 L79.2 43.3 C77.6 43.9 75.8 44.2 74 44.2 C66.5 44.2 61 39.4 61 33.2 C61 26.8 66.5 22 74 22 Z"
+    fill="#FFFFFF"
+    stroke="#000000"
+    stroke-width="2.5"
+    stroke-linejoin="round"
+  />
+</svg>
