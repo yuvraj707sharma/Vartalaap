@@ -3571,3 +3571,118 @@ h4,
     height: 46px;
   }
 }
+
+/* ==========================================================================
+   DECLUTTERED STUDIO REFINEMENTS & COACH CONTRAST FIXES
+   ========================================================================== */
+@media (min-width: 769px) {
+  .map-scene-dock {
+    display: none;
+  }
+
+  .map-screen-shell .svg-map-stage {
+    width: min(98vw, calc((100dvh - 70px) * 16 / 9));
+  }
+}
+
+.scene-step-counter {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e7e5e4;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.tutor-popup__head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tutor-popup__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #fde68a;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+
+.tutor-popup__english {
+  background: #ffffff;
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.tutor-popup__english span {
+  font-weight: 700;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.tutor-popup .hear-btn {
+  background: var(--ink);
+  color: #ffffff;
+  border: none;
+  border-radius: 9px;
+  padding: 6px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tutor-popup .word-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tutor-popup .word-chip {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 9px;
+  padding: 6px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tutor-popup .word-chip strong {
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.tutor-popup .word-chip span {
+  color: #d6d3d1;
+  font-size: 11px;
+}
+
+.tutor-popup .try-line-btn {
+  width: 100%;
+  margin-top: 10px;
+  background: #fde68a;
+  color: var(--ink);
+  border: none;
+  border-radius: 11px;
+  padding: 10px 14px;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tutor-popup .try-line-btn:hover {
+  background: #fcd34d;
+}

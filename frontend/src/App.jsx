@@ -302,11 +302,6 @@ export default function App() {
         </div>
       </header>
 
-      <div className="sarvam-powered-badge" aria-label="Powered by Sarvam AI">
-        <span className="sarvam-powered-dot" />
-        <span>Powered by Sarvam AI</span>
-      </div>
-
       {showSkillPicker && <SkillPickerModal onSelectSkill={handleSelectSkill} />}
 
       {showGuide && (

@@ -202,7 +202,17 @@ export default function ConversationScene({
         }
       }
     },
-    [location.id, onComplete, playServerOrFetchVoice, step]
+    [
+      coachLang,
+      coachSpec.name,
+      location.id,
+      location.memoryAnchor,
+      location.title,
+      onAutoCapturePhrase,
+      onComplete,
+      playServerOrFetchVoice,
+      step,
+    ]
   );
 
   wsCallbacksRef.current = {
@@ -723,19 +733,9 @@ export default function ConversationScene({
               <Icon size={14} />
               {docTopic ? `${location.title} · ${docTopic}` : location.title}
             </span>
-            <div className="scene-step-track" aria-label="Session progress">
-              <span className={`scene-step ${!completed && step === 0 ? 'is-active' : 'is-done'}`}>
-                1. Speak
-              </span>
-              <span
-                className={`scene-step ${
-                  !completed && step >= 1 ? 'is-active' : completed ? 'is-done' : ''
-                }`}
-              >
-                2. Twist
-              </span>
-              <span className={`scene-step ${completed ? 'is-active' : ''}`}>3. Report</span>
-            </div>
+            <span className="scene-step-counter">
+              {completed ? 'Completed' : step === 0 ? 'Step 1 of 2' : 'Twist · Step 2 of 2'}
+            </span>
           </div>
 
           <div className="reward-chip">
@@ -775,20 +775,6 @@ export default function ConversationScene({
                           : 'Listening'}
                   </span>
                 </div>
-                <div
-                  className={`composure-meter is-${stanceMeta.tone}`}
-                  title="Live Sarvam Prism composure & stance tracker"
-                >
-                  <span className="composure-meter__label">
-                    {stanceMeta.label} · <b>{composure}%</b>
-                  </span>
-                  <div className="composure-meter__track">
-                    <div
-                      className="composure-meter__fill"
-                      style={{ width: `${Math.max(12, Math.min(100, composure))}%` }}
-                    />
-                  </div>
-                </div>
               </div>
               {!completed && (
                 <div className="diorama-overlay-actions">
@@ -827,10 +813,6 @@ export default function ConversationScene({
                   >
                     <Headphones size={13} />
                     <span>{audioFirst ? 'Listening: ON' : 'Audio-First'}</span>
-                  </button>
-                  <button type="button" className="tutor-trigger-btn" onClick={handleNeedHintOrCoach}>
-                    <HelpCircle size={14} />
-                    <span>{helpLevel === 0 ? 'Stuck? Get Hint' : `Ask ${coachSpec.name} Coach`}</span>
                   </button>
                 </div>
               )}
@@ -909,16 +891,26 @@ export default function ConversationScene({
                     <div className="tutor-popup__head">
                       <div className="tutor-popup__badge">
                         <Sparkles size={14} />
-                        <span>AI {coachSpec.name} Coach</span>
+                        <span>AI {coachSpec.name} Coach ({coachSpec.native})</span>
                       </div>
-                      <button
-                        type="button"
-                        className="tutor-popup__close"
-                        onClick={() => setTutorPopup(null)}
-                        aria-label="Close coach"
-                      >
-                        <X size={15} />
-                      </button>
+                      <div className="tutor-popup__head-actions">
+                        <button
+                          type="button"
+                          className="mini-audio-btn"
+                          onClick={() => speakLine(tutorPopup.tutorHindi, 'tutor', coachLang)}
+                          title={`Replay ${coachSpec.name} voice`}
+                        >
+                          <Volume2 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="tutor-popup__close"
+                          onClick={() => setTutorPopup(null)}
+                          aria-label="Close coach"
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
                     </div>
 
                     <p className="tutor-popup__hindi">{tutorPopup.tutorHindi}</p>
@@ -964,7 +956,9 @@ export default function ConversationScene({
                       Solo Retry Active — Speak cleanly without reading!
                     </div>
                   )}
-                  <p className="status-note">{statusNote}</p>
+                  {statusNote && statusNote !== 'Hold Mic (or Space) to speak' && (
+                    <p className="status-note">{statusNote}</p>
+                  )}
 
                   <div className="controls-row controls-row--voice-only">
                     <button
@@ -1017,12 +1011,12 @@ export default function ConversationScene({
                       disabled={isThinking}
                       title={
                         helpLevel === 0
-                          ? 'Get a quick hint'
-                          : `Open ${coachSpec.name} voice coach`
+                          ? `Get a quick clue or open ${coachSpec.name} Coach`
+                          : `Ask ${coachSpec.name} Coach`
                       }
                     >
                       <HelpCircle size={14} />
-                      <span>{helpLevel === 0 ? 'Hint' : coachSpec.name}</span>
+                      <span>{helpLevel === 0 ? 'Hint' : `${coachSpec.name} Coach`}</span>
                     </button>
                   </div>
                 </div>

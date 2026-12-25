@@ -395,16 +395,16 @@ func checkPrismFluency(key, sceneID, priorUserLine, userText string, hesitationM
 		"questions": map[string]any{
 			"needs_coach": map[string]any{
 				"type":         "noul",
-				"instructions": "Did the learner switch to Hindi/Hinglish, freeze/stutter, or fail to form a clear English reply?",
+				"instructions": "Did the learner switch away from English (into Hindi, Hinglish, Punjabi, Tamil, Bengali, Telugu, Marathi, Gujarati, Kannada, Malayalam, Odia, or any Indian language), ask the coach what was said or how to reply, freeze/stutter, or fail to form a clear English reply?",
 			},
 			"quality": map[string]any{
 				"type":         "choice",
 				"instructions": "Classify the spoken English attempt.",
 				"criteria": map[string]string{
 					"fluent":   "Clear natural English response appropriate for the scene",
-					"hinglish": "Switched to Hindi or mixed Hindi-English words",
+					"hinglish": "Switched to an Indian language, Hinglish, or asked coach for help",
 					"stutter":  "Frozen, very short fragment, or heavy hesitation",
-					"unclear":  "Off-topic or unintelligible attempt",
+					"unclear":  "Non-English text, off-topic, or unintelligible attempt",
 				},
 			},
 			"held_stance": map[string]any{
@@ -478,9 +478,14 @@ func checkPrismFluency(key, sceneID, priorUserLine, userText string, hesitationM
 		signal = "composed"
 	}
 
+	quality := strings.TrimSpace(out.Answers.Quality.Choice)
+	needsCoach := out.Answers.NeedsCoach.Noul > 0.5 ||
+		signal == "needs_rescue" ||
+		(quality != "" && quality != "fluent")
+
 	return prismResult{
-		NeedsCoach:     out.Answers.NeedsCoach.Noul > 0.5,
-		Quality:        out.Answers.Quality.Choice,
+		NeedsCoach:     needsCoach,
+		Quality:        quality,
 		ComposureScore: score,
 		StanceSignal:   signal,
 	}
@@ -554,9 +559,43 @@ func containsWholeToken(text string, words []string, phrases []string) bool {
 	return false
 }
 
+func containsNonLatinIndianScript(text string) bool {
+	for _, r := range text {
+		if r >= 0x0900 && r <= 0x0D7F {
+			return true
+		}
+	}
+	return false
+}
+
+var coachQuestionPhrases = []string{
+	"what did he say", "what did she say", "what did they say", "what was that",
+	"how to reply", "how do i reply", "how to say", "how do i say",
+	"kya bola", "kya boli", "kaise bolu", "kaise bolun", "matlab kya",
+	"english me kaise", "hindi coach", "punjabi coach", "help me",
+}
+
+func wantsDirectCoach(text string) bool {
+	if containsNonLatinIndianScript(text) {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(text))
+	for _, phrase := range coachQuestionPhrases {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
 func isStuckOrHinglish(text string, hesitationMs int) bool {
 	trimmed := strings.TrimSpace(text)
-	return trimmed == "" || len(strings.Fields(trimmed)) <= 1 || hesitationMs > 2500 || containsWholeToken(trimmed, hinglishKeywords, hinglishPhrases)
+	return trimmed == "" ||
+		len(strings.Fields(trimmed)) <= 1 ||
+		hesitationMs > 2500 ||
+		containsNonLatinIndianScript(trimmed) ||
+		wantsDirectCoach(trimmed) ||
+		containsWholeToken(trimmed, hinglishKeywords, hinglishPhrases)
 }
 
 func extractJSONObject(raw string) string {
@@ -625,9 +664,9 @@ func sceneContextLabel(sceneID string) string {
 }
 
 func runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang coachLanguageSpec) (*TurnResponse, error) {
-	langInstruction := fmt.Sprintf("friendly %s (%s script)", coachLang.Name, coachLang.Name)
+	langInstruction := fmt.Sprintf("natural spoken %s written strictly in %s native script (for example, do not reply in Hindi if %s was requested)", coachLang.Name, coachLang.Name, coachLang.Name)
 	if coachLang.Code == "hi-IN" {
-		langInstruction = "simple Hinglish/English"
+		langInstruction = "simple everyday Hinglish/English"
 	}
 	stepGuidance := fmt.Sprintf("The learner's exact mission/task right now is: %q. Your hint MUST point them directly toward completing THIS exact task (never invent a different drink/topic).", goal)
 	if step > 0 {
@@ -636,7 +675,7 @@ func runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt string, step int, co
 	sys := fmt.Sprintf(`You are an English speaking tutor helping an Indian learner practice %s.
 The other person just asked: %q.
 %s
-The learner hesitated or spoke in their local language: %q.
+The learner hesitated or asked for a quick clue: %q.
 Give ONE short, encouraging hint in %s telling the learner HOW to start their reply without giving away the full sentence.
 Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, lastNpc, stepGuidance, userPrompt, langInstruction)
 	fullMsgs := []map[string]string{
@@ -667,9 +706,9 @@ Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, lastNpc, stepGuidance, u
 }
 
 func runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang coachLanguageSpec) (*TurnResponse, error) {
-	styleRule := fmt.Sprintf("Reassure the learner in 1-2 short warm sentences in natural %s (written in %s script so text-to-speech pronounces it natively)", coachLang.Name, coachLang.Name)
+	styleRule := fmt.Sprintf("Write tutorHindi STRICTLY in natural spoken %s using %s native script (NEVER Hindi unless %s is Hindi) so text-to-speech pronounces it natively! Warmly explain in 1-2 short sentences", coachLang.Name, coachLang.Name, coachLang.Name)
 	if coachLang.Code == "hi-IN" {
-		styleRule = `Reassure the learner in 1-2 short lines of casual Hindi (Roman Hinglish like "Sunn, ghabra mat! Isko English me aise bolenge...")`
+		styleRule = `Write tutorHindi in warm casual Hindi (simple Roman Hinglish like "Sunn, ghabra mat! Unhone yeh pucha hai... ab English me aise bolo:")`
 	}
 	taskRule := fmt.Sprintf("CRITICAL TASK RULE: The learner's EXACT required task is: %q. Your suggestedEnglish MUST accomplish THAT exact task verbatim (for example, if the task is 'Order a cold coffee with less sugar', order a cold coffee with less sugar — NEVER suggest cappuccino, tea, or a different item!).", goal)
 	if step > 0 {
@@ -678,10 +717,11 @@ func runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt string, step int, c
 	sys := fmt.Sprintf(`You are a warm, friendly %s-speaking English Coach helping an Indian learner practice %s.
 The other person just asked: %q.
 %s
-The learner is stuck or switched languages: %q.
-%s, give ONE natural English reply for them to say next, and 3 concise phrase-to-%s meaning pairs matching that exact suggestedEnglish.
+The learner froze, asked what was said, or spoke in their own language: %q.
+COACH BEHAVIOR: If the learner asked what the other person said (e.g. "kya bola?" / "ਕੀ ਬੋਲਿਆ ਸੀ?" / "what did he say?") or asked how to answer, FIRST briefly translate/explain the other person's last sentence in %s, THEN show them what to say next.
+%s, give ONE natural English reply (suggestedEnglish) for them to say next, and 3 concise English-to-%s phrase meanings in %s.
 Return ONLY valid JSON:
-{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, coachLang.Name, ctxLabel, lastNpc, taskRule, userPrompt, styleRule, coachLang.Name)
+{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, coachLang.Name, ctxLabel, lastNpc, taskRule, userPrompt, coachLang.Name, styleRule, coachLang.Name, coachLang.Name)
 	fullMsgs := []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": userPrompt},
@@ -829,11 +869,11 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 
 	coachLang := resolveCoachLanguage(reqData.CoachLang)
 
-	// Fast path: if obvious hesitation/Hinglish, skip redundant Prism round-trip and immediately run coaching.
+	// Fast path: if obvious hesitation, Indian language speech, or coach question, skip redundant Prism round-trip and immediately run coaching.
 	if isStuckOrHinglish(reqData.UserText, reqData.HesitationMs) {
 		var res *TurnResponse
 		var err error
-		if reqData.HelpLevel == 0 {
+		if reqData.HelpLevel == 0 && !wantsDirectCoach(reqData.UserText) {
 			res, err = runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
 		} else {
 			res, err = runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
@@ -866,7 +906,7 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 	if prism.NeedsCoach {
 		var res *TurnResponse
 		var err error
-		if reqData.HelpLevel == 0 {
+		if reqData.HelpLevel == 0 && !wantsDirectCoach(reqData.UserText) {
 			res, err = runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
 		} else {
 			res, err = runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
@@ -903,13 +943,169 @@ func pickVariant(seed int64, step int, items []string) string {
 	return items[r.Intn(len(items))]
 }
 
+var localCoachIntros = map[string]string{
+	"bn-IN": "চিন্তা করবেন না! আপনি ঠিক এভাবে ইংরেজিতে উত্তর দিতে পারেন:",
+	"ta-IN": "கவலைப்படாதீர்கள்! இதை ஆங்கிலத்தில் இப்படிச் சொல்லலாம்:",
+	"te-IN": "కంగారు పడకండి! దీన్ని ఇంగ్లీషులో ఇలా చెప్పవచ్చు:",
+	"mr-IN": "काळजी करू नका! हे इंग्रजीत असे बोलता येईल:",
+	"gu-IN": "ચિંતા ન કરો! તમે આને અંગ્રેજીમાં આ રીતે કહી શકો છો:",
+	"kn-IN": "ಚಿಂತಿಸಬೇಡಿ! ಇದನ್ನು ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ಹೀಗೆ ಹೇಳಬಹುದು:",
+	"ml-IN": "വിഷമിക്കേണ്ട! ഇത് ഇംഗ്ലീഷിൽ ഇങ്ങനെ പറയാം:",
+	"pa-IN": "ਘਬਰਾਓ ਨਾ! ਤੁਸੀਂ ਇਸ ਦਾ ਜਵਾਬ ਅੰਗਰੇਜ਼ੀ ਵਿੱਚ ਇਸ ਤਰ੍ਹਾਂ ਦੇ ਸਕਦੇ ਹੋ:",
+	"od-IN": "ଚିନ୍ତା କରନ୍ତୁ ନାହିଁ! ଏହାକୁ ଇଂରାଜୀରେ ଏପରି କହିପାରିବେ:",
+}
+
+func localSceneTutorTemplate(sceneID string, step int) TurnResponse {
+	switch sceneID {
+	case "office":
+		if step == 0 {
+			return TurnResponse{
+				Mode:             "tutor",
+				TutorHindi:       "Sunn, ghabra mat! Interviewer ko apna intro aur project simple aur clear English me aise bolo:",
+				SuggestedEnglish: "Hi, I am a computer science student and I built a voice coach app to help learners speak English.",
+				WordByWord: []WordHint{
+					{Phrase: "I am a ... student", Meaning: "Main ... ka student hoon"},
+					{Phrase: "I built a voice coach", Meaning: "Maine ek voice coach banaya"},
+					{Phrase: "to help learners speak", Meaning: "taaki learners bol sakein"},
+				},
+				MustRepeatSolo: true,
+				NextHelpLevel:  2,
+				NextStep:       0,
+				Engine:         "local",
+			}
+		}
+		return TurnResponse{
+			Mode:             "tutor",
+			TutorHindi:       "Ab unke surprise question ka jawab confidence ke saath aise do:",
+			SuggestedEnglish: "Because real conversations move fast, so our app coaches you in Hindi the moment you freeze.",
+			WordByWord: []WordHint{
+				{Phrase: "Because real conversations", Meaning: "Kyunki asli baatcheet"},
+				{Phrase: "move fast", Meaning: "tez chalti hai"},
+				{Phrase: "the moment you freeze", Meaning: "jaise hi aap rukte ho"},
+			},
+			MustRepeatSolo: true,
+			NextHelpLevel:  2,
+			NextStep:       1,
+			Engine:         "local",
+		}
+	case "park":
+		if step == 0 {
+			return TurnResponse{
+				Mode:             "tutor",
+				TutorHindi:       "Ghabra mat! Park me kisi se politely rasta puchne ke liye yeh line bolo:",
+				SuggestedEnglish: "Excuse me, could you please tell me the way to the nearest metro station?",
+				WordByWord: []WordHint{
+					{Phrase: "Excuse me", Meaning: "Maaf kijiyega (polite)"},
+					{Phrase: "could you tell me", Meaning: "kya aap bata sakte hain"},
+					{Phrase: "the way to", Meaning: "...jaane ka rasta"},
+				},
+				MustRepeatSolo: true,
+				NextHelpLevel:  2,
+				NextStep:       0,
+				Engine:         "local",
+			}
+		}
+		return TurnResponse{
+			Mode:             "tutor",
+			TutorHindi:       "Bahut badhiya! Gate band hone ke surprise par aise pucho:",
+			SuggestedEnglish: "No problem, I can walk a bit extra. Which alternate gate should I take?",
+			WordByWord: []WordHint{
+				{Phrase: "No problem", Meaning: "Koi baat nahi"},
+				{Phrase: "walk a bit extra", Meaning: "thoda zyada chal sakta hoon"},
+				{Phrase: "alternate gate", Meaning: "doosra rasta / gate"},
+			},
+			MustRepeatSolo: true,
+			NextHelpLevel:  2,
+			NextStep:       1,
+			Engine:         "local",
+		}
+	case "public_speaking":
+		return TurnResponse{
+			Mode:             "tutor",
+			TutorHindi:       "Stage par confidence dikhane ke liye apni baat chhoti aur sharp lines me aise rakho:",
+			SuggestedEnglish: "Great question! Even a five-minute daily voice session builds real-world confidence faster than reading books.",
+			WordByWord: []WordHint{
+				{Phrase: "Great question", Meaning: "Bahut achha sawaal"},
+				{Phrase: "builds real-world confidence", Meaning: "asli confidence badhata hai"},
+				{Phrase: "faster than", Meaning: "...se zyada tezi se"},
+			},
+			MustRepeatSolo: true,
+			NextHelpLevel:  2,
+			NextStep:       step,
+			Engine:         "local",
+		}
+	case "debate":
+		return TurnResponse{
+			Mode:             "tutor",
+			TutorHindi:       "Debate me saamne wale ki baat maan kar apna point aise strong rakho:",
+			SuggestedEnglish: "That is a fair point, however AI tutors give shy students a judgment-free space to practice daily.",
+			WordByWord: []WordHint{
+				{Phrase: "That is a fair point", Meaning: "Aapki baat sahi hai"},
+				{Phrase: "however", Meaning: "lekin / phir bhi"},
+				{Phrase: "judgment-free space", Meaning: "bina dar ke practice ki jagah"},
+			},
+			MustRepeatSolo: true,
+			NextHelpLevel:  2,
+			NextStep:       step,
+			Engine:         "local",
+		}
+	case "networking":
+		return TurnResponse{
+			Mode:             "tutor",
+			TutorHindi:       "Meetup me natural conversation badhane ke liye apna kaam bata kar unse sawaal pucho:",
+			SuggestedEnglish: "Nice to meet you! I am working on voice AI tools — what kind of projects are you building lately?",
+			WordByWord: []WordHint{
+				{Phrase: "Nice to meet you", Meaning: "Aapse milkar achha laga"},
+				{Phrase: "I am working on", Meaning: "Main ... par kaam kar raha hoon"},
+				{Phrase: "what are you building lately", Meaning: "aajkal aap kya bana rahe hain"},
+			},
+			MustRepeatSolo: true,
+			NextHelpLevel:  2,
+			NextStep:       step,
+			Engine:         "local",
+		}
+	default: // cafe
+		if step == 0 {
+			return TurnResponse{
+				Mode:             "tutor",
+				TutorHindi:       "Sunn, yaha tu thoda atak gaya — ghabra mat! Cafe me politely order aise karte hain:",
+				SuggestedEnglish: "Hi, could I please get a cold coffee with less sugar?",
+				WordByWord: []WordHint{
+					{Phrase: "Could I please get", Meaning: "Kya mujhe mil sakta hai"},
+					{Phrase: "a cold coffee", Meaning: "ek cold coffee"},
+					{Phrase: "with less sugar", Meaning: "kam cheeni ke saath"},
+				},
+				MustRepeatSolo: true,
+				NextHelpLevel:  2,
+				NextStep:       0,
+				Engine:         "local",
+			}
+		}
+		return TurnResponse{
+			Mode:             "tutor",
+			TutorHindi:       "Koi baat nahi, cold coffee khatam ho gayi! Ab doosri drink aise choose karo:",
+			SuggestedEnglish: "That is totally fine, I will take an iced tea with less ice instead, please.",
+			WordByWord: []WordHint{
+				{Phrase: "That is totally fine", Meaning: "Bilkul theek hai"},
+				{Phrase: "I will take ... instead", Meaning: "Main iske badle ... lunga"},
+				{Phrase: "with less ice", Meaning: "kam barf ke saath"},
+			},
+			MustRepeatSolo: true,
+			NextHelpLevel:  2,
+			NextStep:       1,
+			Engine:         "local",
+		}
+	}
+}
+
 func localFallbackTurn(reqData TurnRequest) TurnResponse {
 	text := strings.TrimSpace(reqData.UserText)
 	needsHelp := isStuckOrHinglish(text, reqData.HesitationMs)
+	coachSpec := resolveCoachLanguage(reqData.CoachLang)
 
-	// Stage 1: Hint first, Stage 2: Hindi Coach + Solo Repeat
+	// Stage 1: Hint first (unless user explicitly spoke in an Indian script / asked Coach), Stage 2: Native Coach + Solo Repeat
 	if needsHelp {
-		if reqData.HelpLevel == 0 {
+		if reqData.HelpLevel == 0 && !wantsDirectCoach(text) {
 			hintMap := map[string][2]string{
 				"cafe":            {"Hint: Start politely with \"Could I have...\" and mention your drink & sugar preference.", "Hint: Don't worry about the surprise! Pick an alternative drink and ask politely."},
 				"office":          {"Hint: Say your name, what you study/do, and one line about what your project solves.", "Hint: Mention one thing you built yourself and one challenge you solved."},
@@ -935,150 +1131,14 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 			}
 		}
 
-		// HelpLevel >= 1 -> Full Hindi Coach + force solo repeat
-		switch reqData.SceneID {
-		case "office":
-			if reqData.Step == 0 {
-				return TurnResponse{
-					Mode:             "tutor",
-					TutorHindi:       "Sunn, ghabra mat! Interviewer ko apna intro aur project simple aur clear English me aise bolo:",
-					SuggestedEnglish: "Hi, I am a computer science student and I built a voice coach app to help learners speak English.",
-					WordByWord: []WordHint{
-						{Phrase: "I am a ... student", Meaning: "Main ... ka student hoon"},
-						{Phrase: "I built a voice coach", Meaning: "Maine ek voice coach banaya"},
-						{Phrase: "to help learners speak", Meaning: "taaki learners bol sakein"},
-					},
-					MustRepeatSolo: true,
-					NextHelpLevel:  2,
-					NextStep:       0,
-					Engine:         "local",
-				}
-			}
-			return TurnResponse{
-				Mode:             "tutor",
-				TutorHindi:       "Ab unke surprise question ka jawab confidence ke saath aise do:",
-				SuggestedEnglish: "Because real conversations move fast, so our app coaches you in Hindi the moment you freeze.",
-				WordByWord: []WordHint{
-					{Phrase: "Because real conversations", Meaning: "Kyunki asli baatcheet"},
-					{Phrase: "move fast", Meaning: "tez chalti hai"},
-					{Phrase: "the moment you freeze", Meaning: "jaise hi aap rukte ho"},
-				},
-				MustRepeatSolo: true,
-				NextHelpLevel:  2,
-				NextStep:       1,
-				Engine:         "local",
-			}
-		case "park":
-			if reqData.Step == 0 {
-				return TurnResponse{
-					Mode:             "tutor",
-					TutorHindi:       "Ghabra mat! Park me kisi se politely rasta puchne ke liye yeh line bolo:",
-					SuggestedEnglish: "Excuse me, could you please tell me the way to the nearest metro station?",
-					WordByWord: []WordHint{
-						{Phrase: "Excuse me", Meaning: "Maaf kijiyega (polite)"},
-						{Phrase: "could you tell me", Meaning: "kya aap bata sakte hain"},
-						{Phrase: "the way to", Meaning: "...jaane ka rasta"},
-					},
-					MustRepeatSolo: true,
-					NextHelpLevel:  2,
-					NextStep:       0,
-					Engine:         "local",
-				}
-			}
-			return TurnResponse{
-				Mode:             "tutor",
-				TutorHindi:       "Bahut badhiya! Gate band hone ke surprise par aise pucho:",
-				SuggestedEnglish: "No problem, I can walk a bit extra. Which alternate gate should I take?",
-				WordByWord: []WordHint{
-					{Phrase: "No problem", Meaning: "Koi baat nahi"},
-					{Phrase: "walk a bit extra", Meaning: "thoda zyada chal sakta hoon"},
-					{Phrase: "alternate gate", Meaning: "doosra rasta / gate"},
-				},
-				MustRepeatSolo: true,
-				NextHelpLevel:  2,
-				NextStep:       1,
-				Engine:         "local",
-			}
-		case "public_speaking":
-			return TurnResponse{
-				Mode:             "tutor",
-				TutorHindi:       "Stage par confidence dikhane ke liye apni baat chhoti aur sharp lines me aise rakho:",
-				SuggestedEnglish: "Great question! Even a five-minute daily voice session builds real-world confidence faster than reading books.",
-				WordByWord: []WordHint{
-					{Phrase: "Great question", Meaning: "Bahut achha sawaal"},
-					{Phrase: "builds real-world confidence", Meaning: "asli confidence badhata hai"},
-					{Phrase: "faster than", Meaning: "...se zyada tezi se"},
-				},
-				MustRepeatSolo: true,
-				NextHelpLevel:  2,
-				NextStep:       reqData.Step,
-				Engine:         "local",
-			}
-		case "debate":
-			return TurnResponse{
-				Mode:             "tutor",
-				TutorHindi:       "Debate me saamne wale ki baat maan kar apna point aise strong rakho:",
-				SuggestedEnglish: "That is a fair point, however AI tutors give shy students a judgment-free space to practice daily.",
-				WordByWord: []WordHint{
-					{Phrase: "That is a fair point", Meaning: "Aapki baat sahi hai"},
-					{Phrase: "however", Meaning: "lekin / phir bhi"},
-					{Phrase: "judgment-free space", Meaning: "bina dar ke practice ki jagah"},
-				},
-				MustRepeatSolo: true,
-				NextHelpLevel:  2,
-				NextStep:       reqData.Step,
-				Engine:         "local",
-			}
-		case "networking":
-			return TurnResponse{
-				Mode:             "tutor",
-				TutorHindi:       "Meetup me natural conversation badhane ke liye apna kaam bata kar unse sawaal pucho:",
-				SuggestedEnglish: "Nice to meet you! I am working on voice AI tools — what kind of projects are you building lately?",
-				WordByWord: []WordHint{
-					{Phrase: "Nice to meet you", Meaning: "Aapse milkar achha laga"},
-					{Phrase: "I am working on", Meaning: "Main ... par kaam kar raha hoon"},
-					{Phrase: "what are you building lately", Meaning: "aajkal aap kya bana rahe hain"},
-				},
-				MustRepeatSolo: true,
-				NextHelpLevel:  2,
-				NextStep:       reqData.Step,
-				Engine:         "local",
-			}
-		default: // cafe
-			if reqData.Step == 0 {
-				return TurnResponse{
-					Mode:             "tutor",
-					TutorHindi:       "Sunn, yaha tu thoda atak gaya — ghabra mat! Cafe me politely order aise karte hain:",
-					SuggestedEnglish: "Hi, could I please get a cold coffee with less sugar?",
-					WordByWord: []WordHint{
-						{Phrase: "Could I please get", Meaning: "Kya mujhe mil sakta hai"},
-						{Phrase: "a cold coffee", Meaning: "ek cold coffee"},
-						{Phrase: "with less sugar", Meaning: "kam cheeni ke saath"},
-					},
-					MustRepeatSolo: true,
-					NextHelpLevel:  2,
-					NextStep:       0,
-					Engine:         "local",
-				}
-			}
-			return TurnResponse{
-				Mode:             "tutor",
-				TutorHindi:       "Koi baat nahi, cold coffee khatam ho gayi! Ab doosri drink aise choose karo:",
-				SuggestedEnglish: "That is totally fine, I will take an iced tea with less ice instead, please.",
-				WordByWord: []WordHint{
-					{Phrase: "That is totally fine", Meaning: "Bilkul theek hai"},
-					{Phrase: "I will take ... instead", Meaning: "Main iske badle ... lunga"},
-					{Phrase: "with less ice", Meaning: "kam barf ke saath"},
-				},
-				MustRepeatSolo: true,
-				NextHelpLevel:  2,
-				NextStep:       1,
-				Engine:         "local",
-			}
+		// HelpLevel >= 1 -> Full Native Coach + force solo repeat
+		resp := localSceneTutorTemplate(reqData.SceneID, reqData.Step)
+		if intro, ok := localCoachIntros[coachSpec.Code]; ok {
+			resp.TutorHindi = intro
 		}
+		return resp
 	}
 
-	// Fluent English response -> Step 0 throws a fresh Surprise Twist, Step 1 completes with Report Card
 	if reqData.Step == 0 {
 		surprises := map[string][]string{
 			"cafe": {

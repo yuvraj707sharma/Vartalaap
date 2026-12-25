@@ -82,7 +82,13 @@ export async function prefetchVoice({ text, role = 'npc', languageCode = 'en-IN'
     const res = await fetch(`${API_BASE}/api/tts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, role, languageCode, sceneId }),
+      body: JSON.stringify({
+        text,
+        role,
+        languageCode,
+        sceneId,
+        coachLang: role === 'tutor' ? languageCode : undefined,
+      }),
     });
     const data = await res.json();
     if (data?.audioBase64) {
@@ -215,7 +221,13 @@ export async function playVoice({
     const res = await fetch(`${API_BASE}/api/tts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, role, languageCode, sceneId }),
+      body: JSON.stringify({
+        text,
+        role,
+        languageCode,
+        sceneId,
+        coachLang: role === 'tutor' ? languageCode : undefined,
+      }),
     });
     const data = await res.json();
     if (seq !== playSeq) return { engine: 'cancelled' };
