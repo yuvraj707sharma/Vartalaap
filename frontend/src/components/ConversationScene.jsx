@@ -1,61 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bookmark,
   Briefcase,
+  Check,
   CheckCircle2,
   Coffee,
   HelpCircle,
+  Lightbulb,
+  MessageSquare,
   Mic,
   Sparkles,
   Trees,
+  Users,
   Volume2,
   X,
+  Zap,
 } from 'lucide-react';
 import SceneStageVisual from './SceneStageVisual.jsx';
 
+import { playVoice, stopVoice, unlockVoiceAudio } from '../utils/voice.js';
+
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
-async function playVoice(text, role, languageCode, onStart, onEnd) {
-  onStart?.();
-  try {
-    const res = await fetch(`${API_BASE}/api/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, role, languageCode }),
-    });
-    const data = await res.json();
-    if (data?.audioBase64) {
-      const audio = new Audio(`data:audio/wav;base64,${data.audioBase64}`);
-      audio.onended = () => onEnd?.();
-      audio.onerror = () => onEnd?.();
-      await audio.play();
-      return;
-    }
-  } catch {
-    // Fall back to browser speech synthesis below
-  }
-
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = languageCode || (role === 'tutor' ? 'hi-IN' : 'en-IN');
-    utter.rate = role === 'tutor' ? 0.96 : 1.0;
-    utter.onend = () => onEnd?.();
-    utter.onerror = () => onEnd?.();
-    window.speechSynthesis.speak(utter);
-    return;
-  }
-
-  setTimeout(() => onEnd?.(), 1600);
-}
-
-export default function ConversationScene({ location, onBack, onComplete }) {
+export default function ConversationScene({
+  location,
+  savedPhrases,
+  onSavePhrase,
+  onBack,
+  onComplete,
+}) {
   const [messages, setMessages] = useState([
-    { role: 'npc', text: location.greeting },
+    { role: 'npc', text: location.greeting, isSurprise: false },
   ]);
   const [step, setStep] = useState(0);
-  const [completed, setCompleted] = useState(false);
+  const [helpLevel, setHelpLevel] = useState(0);
+  const [mustRepeatSolo, setMustRepeatSolo] = useState(false);
+  const [hintText, setHintText] = useState('');
   const [tutorPopup, setTutorPopup] = useState(null);
+  const [reportCard, setReportCard] = useState(null);
+  const [completed, setCompleted] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
   const [isSpeakingNpc, setIsSpeakingNpc] = useState(false);
@@ -69,35 +53,37 @@ export default function ConversationScene({ location, onBack, onComplete }) {
   const messagesEndRef = useRef(null);
   const completedSentRef = useRef(false);
 
-  const speakLine = useCallback((text, role, lang) => {
-    playVoice(
-      text,
-      role,
-      lang,
-      () => {
-        if (role === 'npc') setIsSpeakingNpc(true);
-      },
-      () => {
-        if (role === 'npc') setIsSpeakingNpc(false);
-      }
-    );
-  }, []);
+  const speakLine = useCallback(
+    (text, role, lang) => {
+      playVoice({
+        text,
+        role,
+        languageCode: lang,
+        sceneId: location.id,
+        onStart: () => {
+          if (role === 'npc') setIsSpeakingNpc(true);
+        },
+        onEnd: () => {
+          if (role === 'npc') setIsSpeakingNpc(false);
+        },
+      });
+    },
+    [location.id]
+  );
 
   useEffect(() => {
     speakLine(location.greeting, 'npc', 'en-IN');
     return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopVoice();
     };
   }, [location, speakLine]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, tutorPopup, completed]);
+  }, [messages, hintText, tutorPopup, reportCard]);
 
   const submitTurn = useCallback(
-    async (spokenText, hesitationMs = 0) => {
+    async (spokenText, hesitationMs = 0, overrideHelpLevel = helpLevel) => {
       const cleaned = spokenText.trim();
       if (isThinking) return;
 
@@ -122,34 +108,56 @@ export default function ConversationScene({ location, onBack, onComplete }) {
             userText: cleaned,
             hesitationMs,
             step,
+            helpLevel: overrideHelpLevel,
+            mustRepeatSolo,
+            twistPrompt: location.twistPrompt,
+            sessionSeed: location.sessionSeed,
           }),
         });
         const data = await res.json();
 
-        if (data.mode === 'tutor') {
+        if (data.mode === 'hint') {
+          setHintText(data.hintText || 'Try speaking one simple polite English sentence.');
+          setHelpLevel(data.nextHelpLevel ?? 1);
+          setTutorPopup(null);
+          setStatusNote('Quick hint shown — hold Mic and try again!');
+        } else if (data.mode === 'tutor') {
+          setHintText('');
+          setHelpLevel(data.nextHelpLevel ?? 2);
           setTutorPopup({
             tutorHindi: data.tutorHindi,
             suggestedEnglish: data.suggestedEnglish,
             wordByWord: data.wordByWord || [],
           });
-          setStatusNote('AI Tutor is helping you — try speaking the line above!');
+          setStatusNote('Hindi Coach is helping — listen, then say it again without help!');
           if (data.tutorHindi) {
             speakLine(data.tutorHindi, 'tutor', 'hi-IN');
           }
         } else {
+          // mode === 'npc'
+          setHintText('');
           setTutorPopup(null);
+          setMustRepeatSolo(false);
+          setHelpLevel(0);
+
           const reply = data.npcReply || 'Thank you!';
-          setMessages((prev) => [...prev, { role: 'npc', text: reply }]);
+          setMessages((prev) => [
+            ...prev,
+            { role: 'npc', text: reply, isSurprise: Boolean(data.isSurprise) },
+          ]);
           setStep(data.nextStep ?? step + 1);
           speakLine(reply, 'npc', 'en-IN');
 
           if (data.completed && !completedSentRef.current) {
             completedSentRef.current = true;
             setCompleted(true);
-            setStatusNote('Task complete! +1 point added to your profile.');
-            onComplete(location.id);
+            setReportCard(data.reportCard || null);
+            setStatusNote('Scene complete! Check your Report Card below.');
+            onComplete(location.id, data.reportCard?.realLifeTask);
+          } else if (data.isSurprise) {
+            setStatusNote('Surprise twist! Respond naturally in English.');
           } else {
-            setStatusNote('Your turn — reply in English!');
+            setStatusNote('Your turn — hold Mic to reply!');
           }
         }
       } catch {
@@ -158,11 +166,23 @@ export default function ConversationScene({ location, onBack, onComplete }) {
         setIsThinking(false);
       }
     },
-    [isThinking, location.id, messages, onComplete, speakLine, step]
+    [
+      helpLevel,
+      isThinking,
+      location.id,
+      location.sessionSeed,
+      location.twistPrompt,
+      messages,
+      mustRepeatSolo,
+      onComplete,
+      speakLine,
+      step,
+    ]
   );
 
   const startRecording = useCallback(async () => {
     if (isRecording || isThinking || completed) return;
+    unlockVoiceAudio();
     recordStartRef.current = performance.now();
     speechTranscriptRef.current = '';
 
@@ -215,21 +235,25 @@ export default function ConversationScene({ location, onBack, onComplete }) {
             // Keep Web Speech transcript
           }
 
-          const hesitationMs = !finalTranscript && durationMs > 1200 ? 3000 : 0;
+          const hesitationMs = !finalTranscript && durationMs > 900 ? 3000 : 0;
           submitTurn(finalTranscript, hesitationMs);
         };
         recorder.start();
         mediaRecorderRef.current = recorder;
         setIsRecording(true);
-        setStatusNote('Listening... release when finished');
+        setStatusNote(
+          mustRepeatSolo
+            ? 'Solo attempt — speaking without help...'
+            : 'Listening... release when finished'
+        );
         return;
       } catch {
         // Mic permission denied
       }
     }
 
-    setStatusNote('Mic unavailable — tap AI Tutor Help if you need guidance!');
-  }, [completed, isRecording, isThinking, submitTurn]);
+    setStatusNote('Mic unavailable — tap Hint / Hindi Coach if testing without a mic!');
+  }, [completed, isRecording, isThinking, mustRepeatSolo, submitTurn]);
 
   const stopRecording = useCallback(() => {
     if (!isRecording) return;
@@ -269,13 +293,36 @@ export default function ConversationScene({ location, onBack, onComplete }) {
     };
   }, [startRecording, stopRecording]);
 
-  const handleOpenTutor = () => {
+  const handleNeedHintOrCoach = () => {
     if (isThinking || completed) return;
-    submitTurn('', 3500);
+    submitTurn('', 3200, helpLevel);
   };
 
-  const isCafe = location.id === 'cafe';
-  const isOffice = location.id === 'office';
+  const handleEscalateToCoach = () => {
+    if (isThinking || completed) return;
+    submitTurn('', 3200, 1);
+  };
+
+  const handlePracticeSolo = () => {
+    setTutorPopup(null);
+    setMustRepeatSolo(true);
+    setStatusNote('Now say it again without help! Hold Mic or Space.');
+  };
+
+  const isPhraseSaved = (english) => savedPhrases.some((p) => p.english === english);
+
+  const Icon =
+    location.id === 'cafe'
+      ? Coffee
+      : location.id === 'office'
+        ? Briefcase
+        : location.id === 'park'
+          ? Trees
+          : location.id === 'debate'
+            ? MessageSquare
+            : location.id === 'networking'
+              ? Users
+              : Mic;
 
   return (
     <div className="scene-overlay">
@@ -283,12 +330,12 @@ export default function ConversationScene({ location, onBack, onComplete }) {
         <header className="scene-header">
           <button type="button" className="back-btn" onClick={onBack}>
             <ArrowLeft size={16} />
-            <span>City Map</span>
+            <span>Back</span>
           </button>
 
           <div className="scene-header__title">
             <span className="scene-badge" style={{ '--accent': location.accent }}>
-              {isCafe ? <Coffee size={14} /> : isOffice ? <Briefcase size={14} /> : <Trees size={14} />}
+              <Icon size={14} />
               {location.title}
             </span>
             <small>Task: {location.goal}</small>
@@ -321,131 +368,232 @@ export default function ConversationScene({ location, onBack, onComplete }) {
                     : isSpeakingNpc
                       ? 'Speaking...'
                       : completed
-                        ? 'Done!'
+                        ? 'Completed!'
                         : 'Listening'}
                 </span>
               </div>
               {!completed && (
-                <button type="button" className="tutor-trigger-btn" onClick={handleOpenTutor}>
+                <button type="button" className="tutor-trigger-btn" onClick={handleNeedHintOrCoach}>
                   <HelpCircle size={14} />
-                  <span>AI Tutor Help</span>
+                  <span>{helpLevel === 0 ? 'Stuck? Get Hint' : 'Ask Hindi Coach'}</span>
                 </button>
               )}
             </div>
           </div>
 
           <div className="scene-chat-pane">
-            <div className="chat-feed">
-              {messages.map((m, idx) => (
-                <div key={idx} className={`chat-bubble chat-bubble--${m.role}`}>
-                  <div className="chat-bubble__meta">
-                    <span>{m.role === 'npc' ? location.npcName : 'You'}</span>
-                    {m.role === 'npc' && (
+            {!completed ? (
+              <>
+                <div className="chat-feed">
+                  {messages.map((m, idx) => (
+                    <div
+                      key={idx}
+                      className={`chat-bubble chat-bubble--${m.role} ${
+                        m.isSurprise ? 'is-surprise' : ''
+                      }`}
+                    >
+                      <div className="chat-bubble__meta">
+                        <span>
+                          {m.role === 'npc' ? location.npcName : 'You'}
+                          {m.isSurprise && (
+                            <em className="surprise-tag">
+                              <Zap size={11} /> Surprise!
+                            </em>
+                          )}
+                        </span>
+                        {m.role === 'npc' && (
+                          <button
+                            type="button"
+                            className="mini-audio-btn"
+                            onClick={() => speakLine(m.text, 'npc', 'en-IN')}
+                            title="Replay voice"
+                          >
+                            <Volume2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                      <p>{m.text}</p>
+                    </div>
+                  ))}
+                  <div ref={messagesEndRef} />
+                </div>
+
+                {/* Stage 1: Gentle Hint Banner */}
+                {hintText && !tutorPopup && (
+                  <div className="hint-banner" role="status">
+                    <div className="hint-banner__top">
+                      <span className="hint-banner__label">
+                        <Lightbulb size={14} /> Gentle Hint
+                      </span>
                       <button
                         type="button"
-                        className="mini-audio-btn"
-                        onClick={() => speakLine(m.text, 'npc', 'en-IN')}
-                        title="Replay voice"
+                        className="hint-escalate-btn"
+                        onClick={handleEscalateToCoach}
                       >
-                        <Volume2 size={13} />
+                        Still stuck? Ask Hindi Coach →
                       </button>
-                    )}
-                  </div>
-                  <p>{m.text}</p>
-                </div>
-              ))}
-              <div ref={messagesEndRef} />
-            </div>
-
-            {tutorPopup && !completed && (
-              <div className="tutor-popup" role="region" aria-label="AI Hindi Tutor">
-                <div className="tutor-popup__head">
-                  <div className="tutor-popup__badge">
-                    <Sparkles size={14} />
-                    <span>AI Hindi Tutor</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="tutor-popup__close"
-                    onClick={() => setTutorPopup(null)}
-                    aria-label="Close tutor"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-
-                <p className="tutor-popup__hindi">{tutorPopup.tutorHindi}</p>
-
-                <div className="tutor-popup__english">
-                  <span>{tutorPopup.suggestedEnglish}</span>
-                  <button
-                    type="button"
-                    className="hear-btn"
-                    onClick={() => speakLine(tutorPopup.suggestedEnglish, 'npc', 'en-IN')}
-                  >
-                    <Volume2 size={14} />
-                    <span>Listen</span>
-                  </button>
-                </div>
-
-                {tutorPopup.wordByWord?.length > 0 && (
-                  <div className="word-chips">
-                    {tutorPopup.wordByWord.map((w, i) => (
-                      <div key={i} className="word-chip">
-                        <strong>{w.phrase}</strong>
-                        <span>{w.meaning}</span>
-                      </div>
-                    ))}
+                    </div>
+                    <p>{hintText}</p>
                   </div>
                 )}
 
-                <div className="tutor-popup__actions">
-                  <button
-                    type="button"
-                    className="try-line-btn"
-                    onClick={() => submitTurn(tutorPopup.suggestedEnglish, 0)}
-                  >
-                    Speak / Send This Line →
-                  </button>
-                </div>
-              </div>
-            )}
+                {/* Stage 2: Full Hindi Coach Popup */}
+                {tutorPopup && (
+                  <div className="tutor-popup" role="region" aria-label="AI Hindi Coach">
+                    <div className="tutor-popup__head">
+                      <div className="tutor-popup__badge">
+                        <Sparkles size={14} />
+                        <span>AI Hindi Coach</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="tutor-popup__close"
+                        onClick={() => setTutorPopup(null)}
+                        aria-label="Close coach"
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
 
-            {completed ? (
-              <div className="scene-complete-bar">
-                <div>
-                  <strong>+1 Point Added!</strong>
-                  <p>Great job speaking in English at {location.title}.</p>
+                    <p className="tutor-popup__hindi">{tutorPopup.tutorHindi}</p>
+
+                    <div className="tutor-popup__english">
+                      <span>{tutorPopup.suggestedEnglish}</span>
+                      <button
+                        type="button"
+                        className="hear-btn"
+                        onClick={() => speakLine(tutorPopup.suggestedEnglish, 'npc', 'en-IN')}
+                      >
+                        <Volume2 size={14} />
+                        <span>Listen</span>
+                      </button>
+                    </div>
+
+                    {tutorPopup.wordByWord?.length > 0 && (
+                      <div className="word-chips">
+                        {tutorPopup.wordByWord.map((w, i) => (
+                          <div key={i} className="word-chip">
+                            <strong>{w.phrase}</strong>
+                            <span>{w.meaning}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="tutor-popup__actions">
+                      <button
+                        type="button"
+                        className="try-line-btn"
+                        onClick={handlePracticeSolo}
+                      >
+                        Got It — Say It Without Help →
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="scene-controls">
+                  {mustRepeatSolo && !tutorPopup && (
+                    <div className="solo-badge">
+                      Solo Retry Active — Speak cleanly without reading!
+                    </div>
+                  )}
+                  <p className="status-note">{statusNote}</p>
+
+                  <div className="controls-row controls-row--voice-only">
+                    <button
+                      type="button"
+                      className={`mic-hold-btn mic-hold-btn--full ${isRecording ? 'is-recording' : ''}`}
+                      onMouseDown={startRecording}
+                      onMouseUp={stopRecording}
+                      onMouseLeave={() => isRecording && stopRecording()}
+                      onTouchStart={(e) => {
+                        e.preventDefault();
+                        startRecording();
+                      }}
+                      onTouchEnd={(e) => {
+                        e.preventDefault();
+                        stopRecording();
+                      }}
+                      disabled={isThinking}
+                    >
+                      <Mic size={19} />
+                      <span>{isRecording ? 'Release to Send' : 'Hold to Speak'}</span>
+                    </button>
+                  </div>
                 </div>
-                <button type="button" className="primary-cta" onClick={onBack}>
-                  Back to City Map
-                </button>
-              </div>
+              </>
             ) : (
-              <div className="scene-controls">
-                <p className="status-note">{statusNote}</p>
-
-                <div className="controls-row controls-row--voice-only">
-                  <button
-                    type="button"
-                    className={`mic-hold-btn mic-hold-btn--full ${isRecording ? 'is-recording' : ''}`}
-                    onMouseDown={startRecording}
-                    onMouseUp={stopRecording}
-                    onMouseLeave={() => isRecording && stopRecording()}
-                    onTouchStart={(e) => {
-                      e.preventDefault();
-                      startRecording();
-                    }}
-                    onTouchEnd={(e) => {
-                      e.preventDefault();
-                      stopRecording();
-                    }}
-                    disabled={isThinking}
-                  >
-                    <Mic size={19} />
-                    <span>{isRecording ? 'Release to Send' : 'Hold to Speak'}</span>
-                  </button>
+              /* End-of-Scene Report Card & Save Difficult Sentences */
+              <div className="report-card-pane">
+                <div className="report-card-head">
+                  <span className="done-badge-lg">
+                    <CheckCircle2 size={16} /> +1 Point Earned!
+                  </span>
+                  <h3>Session Report Card</h3>
                 </div>
+
+                {reportCard && (
+                  <>
+                    <div className="score-row">
+                      <div className="score-tile">
+                        <strong>{reportCard.clarityScore}/10</strong>
+                        <span>Clarity</span>
+                      </div>
+                      <div className="score-tile">
+                        <strong>{reportCard.confidenceScore}/10</strong>
+                        <span>Confidence</span>
+                      </div>
+                    </div>
+
+                    <div className="report-feedback">
+                      <div>
+                        <label>What went well</label>
+                        <p>{reportCard.strength}</p>
+                      </div>
+                      <div>
+                        <label>How to improve next time</label>
+                        <p>{reportCard.improvementTip}</p>
+                      </div>
+                    </div>
+
+                    {reportCard.difficultSentences?.length > 0 && (
+                      <div className="report-sentences">
+                        <label>Save difficult sentences for later</label>
+                        {reportCard.difficultSentences.map((s) => {
+                          const saved = isPhraseSaved(s.english);
+                          return (
+                            <div key={s.english} className="sentence-row">
+                              <div>
+                                <strong>{s.english}</strong>
+                                <span>{s.hindi}</span>
+                              </div>
+                              <button
+                                type="button"
+                                className={`save-sentence-btn ${saved ? 'is-saved' : ''}`}
+                                onClick={() => onSavePhrase(s)}
+                              >
+                                {saved ? <Check size={13} /> : <Bookmark size={13} />}
+                                <span>{saved ? 'Saved' : 'Save'}</span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {reportCard.realLifeTask && (
+                      <div className="report-reallife">
+                        <label>Your Real-Life Mini Task</label>
+                        <p>{reportCard.realLifeTask}</p>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <button type="button" className="primary-cta" onClick={onBack}>
+                  Back to Map (+1 pt)
+                </button>
               </div>
             )}
           </div>

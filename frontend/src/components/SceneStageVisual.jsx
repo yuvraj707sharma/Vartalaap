@@ -1,6 +1,36 @@
+import { MessageSquare, Mic, Users } from 'lucide-react';
+
 export default function SceneStageVisual({ location, isSpeakingNpc, isListeningUser }) {
   const isCafe = location.id === 'cafe';
   const isOffice = location.id === 'office';
+  const isPark = location.id === 'park';
+
+  if (!isCafe && !isOffice && !isPark) {
+    const Icon =
+      location.id === 'debate' ? MessageSquare : location.id === 'networking' ? Users : Mic;
+    return (
+      <div className="scene-visual-wrap">
+        <div className="studio-live-stage" style={{ '--accent': location.accent }}>
+          <div className="studio-spotlight studio-spotlight--1" />
+          <div className="studio-spotlight studio-spotlight--2" />
+
+          <div className={`studio-stage-emblem ${isSpeakingNpc ? 'is-speaking' : ''}`}>
+            <Icon size={40} />
+          </div>
+          <h3>{location.title}</h3>
+          <p>{location.npcName}</p>
+
+          <div className={`studio-wave ${isSpeakingNpc || isListeningUser ? 'is-active' : ''}`}>
+            <span />
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="scene-visual-wrap">
@@ -55,15 +85,12 @@ export default function SceneStageVisual({ location, isSpeakingNpc, isListeningU
               <img src="/logo.svg" alt="" />
             </div>
 
-            {/* Warm daylight streaming through office glass windows */}
             <div className="sunbeam sunbeam--office-1" aria-hidden="true" />
             <div className="sunbeam sunbeam--office-2" aria-hidden="true" />
 
-            {/* Overhead pendant & desk bar glow */}
             <div className="lamp-glow lamp-glow--office-1" aria-hidden="true" />
             <div className="lamp-glow lamp-glow--office-2" aria-hidden="true" />
 
-            {/* Subtle screen shimmer on interview laptop */}
             <div className="office-laptop-glow" aria-hidden="true" />
 
             <div className="motes-layer" aria-hidden="true">

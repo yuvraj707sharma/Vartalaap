@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { HelpCircle, RotateCcw, Trophy } from 'lucide-react';
+import { Bookmark, ChevronDown, HelpCircle, RotateCcw, Trophy } from 'lucide-react';
 import CityMapStage from './components/CityMapStage.jsx';
-import TourGuideModal from './components/TourGuideModal.jsx';
+import SkillCityStage from './components/SkillCityStage.jsx';
+import SkillPickerModal from './components/SkillPickerModal.jsx';
+import AnimatedGuideOverlay from './components/AnimatedGuideOverlay.jsx';
 import ConversationScene from './components/ConversationScene.jsx';
+import SavedPhrasesModal from './components/SavedPhrasesModal.jsx';
 import RealLifeChallengeModal from './components/RealLifeChallengeModal.jsx';
-import { LOCATIONS } from './scene/locations.js';
+import { SKILLS, createSessionScenario } from './scene/locations.js';
+import { unlockVoiceAudio } from './utils/voice.js';
 import './App.css';
 
-const STORAGE_KEY = 'vartalaap_profile_v1';
+const STORAGE_KEY = 'vartalaap_profile_v2';
 const REAL_LIFE_MINUTES_MS = 12 * 60 * 1000;
 
 function loadProfile() {
@@ -17,17 +21,30 @@ function loadProfile() {
   } catch {
     // Ignore storage issues
   }
-  return { points: 0, completedIds: [], seenTour: false };
+  return {
+    points: 0,
+    completedIds: [],
+    savedPhrases: [],
+    selectedSkillId: null,
+    seenGuide: false,
+  };
 }
 
 export default function App() {
   const [profile, setProfile] = useState(loadProfile);
-  const [showTour, setShowTour] = useState(() => !loadProfile().seenTour);
+  const [showSkillPicker, setShowSkillPicker] = useState(() => !loadProfile().selectedSkillId);
+  const [showGuide, setShowGuide] = useState(false);
+  const [showSavedModal, setShowSavedModal] = useState(false);
   const [activeLocation, setActiveLocation] = useState(null);
+  const [latestRealLifeTask, setLatestRealLifeTask] = useState('');
   const [showRealLifeNudge, setShowRealLifeNudge] = useState(false);
 
   const sessionStartRef = useRef(Date.now());
   const nudgedThisSessionRef = useRef(false);
+
+  const activeSkill =
+    SKILLS.find((s) => s.id === profile.selectedSkillId) || SKILLS[0];
+  const isStudioCity = activeSkill.cityId === 'studio';
 
   useEffect(() => {
     try {
@@ -52,16 +69,27 @@ export default function App() {
     return () => clearInterval(interval);
   }, [activeLocation, profile.completedIds.length]);
 
-  const handleCloseTour = () => {
-    setShowTour(false);
-    setProfile((prev) => ({ ...prev, seenTour: true }));
+  const handleSelectSkill = (skill) => {
+    setShowSkillPicker(false);
+    if (!profile.seenGuide) {
+      setShowGuide(true);
+    }
+    setProfile((prev) => ({ ...prev, selectedSkillId: skill.id }));
+  };
+
+  const handleFinishGuide = () => {
+    setShowGuide(false);
+    setProfile((prev) => ({ ...prev, seenGuide: true }));
   };
 
   const handleOpenLocation = useCallback((loc) => {
-    setActiveLocation(loc);
+    unlockVoiceAudio();
+    // Generate a fresh scenario seed & surprise twist on every visit
+    setActiveLocation(createSessionScenario(loc));
   }, []);
 
-  const handleCompleteLocation = useCallback((locId) => {
+  const handleCompleteLocation = useCallback((locId, taskText) => {
+    if (taskText) setLatestRealLifeTask(taskText);
     setProfile((prev) => {
       const alreadyDone = prev.completedIds.includes(locId);
       return {
@@ -72,19 +100,34 @@ export default function App() {
     });
   }, []);
 
+  const handleSavePhrase = useCallback((phrase) => {
+    setProfile((prev) => {
+      const exists = prev.savedPhrases.some((p) => p.english === phrase.english);
+      return {
+        ...prev,
+        savedPhrases: exists
+          ? prev.savedPhrases.filter((p) => p.english !== phrase.english)
+          : [phrase, ...prev.savedPhrases],
+      };
+    });
+  }, []);
+
+  const handleRemovePhrase = useCallback((english) => {
+    setProfile((prev) => ({
+      ...prev,
+      savedPhrases: prev.savedPhrases.filter((p) => p.english !== english),
+    }));
+  }, []);
+
   const handleBackToMap = useCallback(() => {
     setActiveLocation(null);
-
-    if (
-      !nudgedThisSessionRef.current &&
-      profile.completedIds.length >= 2
-    ) {
+    if (!nudgedThisSessionRef.current && profile.completedIds.length >= 2) {
       nudgedThisSessionRef.current = true;
       setTimeout(() => setShowRealLifeNudge(true), 450);
     }
   }, [profile.completedIds.length]);
 
-  const handleResetProgress = () => {
+  const handleResetToday = () => {
     nudgedThisSessionRef.current = false;
     sessionStartRef.current = Date.now();
     setShowRealLifeNudge(false);
@@ -93,23 +136,54 @@ export default function App() {
 
   return (
     <div className="app-root">
-      <CityMapStage
-        completedIds={profile.completedIds}
-        onOpenLocation={handleOpenLocation}
-      />
+      {isStudioCity ? (
+        <SkillCityStage
+          completedIds={profile.completedIds}
+          activeSkillId={activeSkill.id}
+          onOpenLocation={handleOpenLocation}
+        />
+      ) : (
+        <CityMapStage
+          completedIds={profile.completedIds}
+          onOpenLocation={handleOpenLocation}
+        />
+      )}
 
-      {/* Floating Top-Center HUD (positioned cleanly away from baked SVG header & JAIPUR badge) */}
+      {/* Floating Top-Center HUD */}
       <div className="floating-hud">
-        <button type="button" className="hud-pill hud-pill--btn" onClick={() => setShowTour(true)}>
+        <button
+          type="button"
+          className="hud-pill hud-pill--btn"
+          onClick={() => setShowSkillPicker(true)}
+          title="Switch Skill or City"
+        >
+          <span>{activeSkill.title}</span>
+          <ChevronDown size={14} />
+        </button>
+
+        <button
+          type="button"
+          className="hud-pill hud-pill--btn"
+          onClick={() => setShowGuide(true)}
+        >
           <HelpCircle size={15} />
           <span>Guide</span>
+        </button>
+
+        <button
+          type="button"
+          className="hud-pill hud-pill--btn"
+          onClick={() => setShowSavedModal(true)}
+          title="Saved Difficult Sentences"
+        >
+          <Bookmark size={14} />
+          <span>{profile.savedPhrases.length}</span>
         </button>
 
         <div className="hud-pill hud-pill--score" title="Your speaking practice points">
           <Trophy size={15} />
           <span>
-            <b>{profile.points}</b> {profile.points === 1 ? 'pt' : 'pts'} ·{' '}
-            {profile.completedIds.length}/{LOCATIONS.length} done
+            <b>{profile.points}</b> {profile.points === 1 ? 'pt' : 'pts'}
           </span>
         </div>
 
@@ -117,7 +191,7 @@ export default function App() {
           <button
             type="button"
             className="hud-pill hud-pill--btn"
-            onClick={handleResetProgress}
+            onClick={handleResetToday}
             title="Reset today's checkmarks"
             aria-label="Reset progress"
           >
@@ -126,17 +200,34 @@ export default function App() {
         )}
       </div>
 
-      {!activeLocation && !showTour && !showRealLifeNudge && (
+      {!activeLocation && !showSkillPicker && !showGuide && !showRealLifeNudge && !isStudioCity && (
         <div className="map-prompt-pill">
           Click <b>Chai &amp; Café</b>, <b>IT Office</b>, or <b>City Park</b> to start speaking
         </div>
       )}
 
-      {showTour && <TourGuideModal onClose={handleCloseTour} />}
+      {showSkillPicker && <SkillPickerModal onSelectSkill={handleSelectSkill} />}
+
+      {showGuide && (
+        <AnimatedGuideOverlay
+          skillLabel={activeSkill.title}
+          onFinish={handleFinishGuide}
+        />
+      )}
+
+      {showSavedModal && (
+        <SavedPhrasesModal
+          phrases={profile.savedPhrases}
+          onRemove={handleRemovePhrase}
+          onClose={() => setShowSavedModal(false)}
+        />
+      )}
 
       {activeLocation && (
         <ConversationScene
           location={activeLocation}
+          savedPhrases={profile.savedPhrases}
+          onSavePhrase={handleSavePhrase}
           onBack={handleBackToMap}
           onComplete={handleCompleteLocation}
         />
@@ -146,8 +237,9 @@ export default function App() {
         <RealLifeChallengeModal
           points={profile.points}
           completedCount={profile.completedIds.length}
+          latestTask={latestRealLifeTask}
           onClose={() => setShowRealLifeNudge(false)}
-          onResetToday={handleResetProgress}
+          onResetToday={handleResetToday}
         />
       )}
     </div>

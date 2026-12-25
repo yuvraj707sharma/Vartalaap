@@ -3,13 +3,19 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
+	"math/rand"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -26,32 +32,92 @@ type WordHint struct {
 	Meaning string `json:"meaning"`
 }
 
+type SavedSentence struct {
+	English string `json:"english"`
+	Hindi   string `json:"hindi"`
+}
+
+type ReportCard struct {
+	ClarityScore       int             `json:"clarityScore"`
+	ConfidenceScore    int             `json:"confidenceScore"`
+	Strength           string          `json:"strength"`
+	ImprovementTip     string          `json:"improvementTip"`
+	DifficultSentences []SavedSentence `json:"difficultSentences"`
+	RealLifeTask       string          `json:"realLifeTask"`
+}
+
 type TurnRequest struct {
-	SceneID      string    `json:"sceneId"`
-	History      []Message `json:"history"`
-	UserText     string    `json:"userText"`
-	HesitationMs int       `json:"hesitationMs"`
-	Step         int       `json:"step"`
+	SceneID        string    `json:"sceneId"`
+	History        []Message `json:"history"`
+	UserText       string    `json:"userText"`
+	HesitationMs   int       `json:"hesitationMs"`
+	Step           int       `json:"step"`
+	HelpLevel      int       `json:"helpLevel"`      // 0 = none, 1 = hint shown, 2 = full coach shown
+	MustRepeatSolo bool      `json:"mustRepeatSolo"` // true when user must repeat without seeing coach text
+	TwistPrompt    string    `json:"twistPrompt"`    // randomized surprise for this session
+	SessionSeed    int64     `json:"sessionSeed"`
 }
 
 type TurnResponse struct {
-	Mode             string     `json:"mode"` // "npc" or "tutor"
-	NpcReply         string     `json:"npcReply,omitempty"`
-	TutorHindi       string     `json:"tutorHindi,omitempty"`
-	SuggestedEnglish string     `json:"suggestedEnglish,omitempty"`
-	WordByWord       []WordHint `json:"wordByWord,omitempty"`
-	NextStep         int        `json:"nextStep"`
-	Completed        bool       `json:"completed"`
-	Engine           string     `json:"engine"` // "sarvam" or "local"
+	Mode             string      `json:"mode"` // "npc", "hint", or "tutor"
+	NpcReply         string      `json:"npcReply,omitempty"`
+	HintText         string      `json:"hintText,omitempty"`
+	TutorHindi       string      `json:"tutorHindi,omitempty"`
+	SuggestedEnglish string      `json:"suggestedEnglish,omitempty"`
+	WordByWord       []WordHint  `json:"wordByWord,omitempty"`
+	MustRepeatSolo   bool        `json:"mustRepeatSolo"`
+	NextHelpLevel    int         `json:"nextHelpLevel"`
+	IsSurprise       bool        `json:"isSurprise"`
+	NextStep         int         `json:"nextStep"`
+	Completed        bool        `json:"completed"`
+	ReportCard       *ReportCard `json:"reportCard,omitempty"`
+	Engine           string      `json:"engine"` // "sarvam" or "local"
 }
 
 type TTSRequest struct {
 	Text         string `json:"text"`
 	Role         string `json:"role"` // "npc" or "tutor"
 	LanguageCode string `json:"languageCode"`
+	SceneID      string `json:"sceneId,omitempty"`
 }
 
-var httpClient = &http.Client{Timeout: 25 * time.Second}
+var httpClient = buildHTTPClient()
+
+func buildHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+
+	if _, err := os.Stat("/etc/resolv.conf"); err != nil {
+		resolver := &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+				d := net.Dialer{Timeout: 4 * time.Second}
+				return d.DialContext(ctx, "udp", "1.1.1.1:53")
+			},
+		}
+		dialer := &net.Dialer{Timeout: 10 * time.Second, Resolver: resolver}
+		transport.DialContext = dialer.DialContext
+	}
+
+	if _, err := os.Stat("/system/etc/security/cacerts"); err == nil {
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if entries, err := os.ReadDir("/system/etc/security/cacerts"); err == nil {
+			for _, entry := range entries {
+				if entry.IsDir() {
+					continue
+				}
+				if pemBytes, err := os.ReadFile(filepath.Join("/system/etc/security/cacerts", entry.Name())); err == nil {
+					pool.AppendCertsFromPEM(pemBytes)
+				}
+			}
+			transport.TLSClientConfig = &tls.Config{RootCAs: pool}
+		}
+	}
+
+	return &http.Client{Timeout: 28 * time.Second, Transport: transport}
+}
 
 func loadDotEnv(path string) {
 	f, err := os.Open(path)
@@ -194,7 +260,12 @@ func checkPrismFluency(key, sceneID, userText string, hesitationMs int) (bool, s
 			"quality": map[string]any{
 				"type":         "choice",
 				"instructions": "Classify the spoken English attempt.",
-				"options":      []string{"fluent", "hinglish", "stutter", "unclear"},
+				"criteria": map[string]string{
+					"fluent":   "Clear natural English response appropriate for the scene",
+					"hinglish": "Switched to Hindi or mixed Hindi-English words",
+					"stutter":  "Frozen, very short fragment, or heavy hesitation",
+					"unclear":  "Off-topic or unintelligible attempt",
+				},
 			},
 		},
 	}
@@ -202,109 +273,108 @@ func checkPrismFluency(key, sceneID, userText string, hesitationMs int) (bool, s
 	b, _ := json.Marshal(payload)
 	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/v2/systemone", bytes.NewReader(b))
 	if err != nil {
+		log.Printf("Sarvam Prism request build failed: %v", err)
 		return false, ""
 	}
 	req.Header.Set("api-subscription-key", key)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := httpClient.Do(req)
-	if err != nil || resp.StatusCode >= 300 {
-		if resp != nil {
-			resp.Body.Close()
-		}
-		return false, ""
-	}
-	defer resp.Body.Close()
-
-	raw, _ := io.ReadAll(resp.Body)
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return false, ""
-	}
-
-	needsCoach := false
-	quality := ""
-	if answers, ok := out["answers"].(map[string]any); ok {
-		if nc, ok := answers["needs_coach"].(map[string]any); ok {
-			if ans, ok := nc["answer"].(bool); ok {
-				needsCoach = ans
-			}
-		}
-		if q, ok := answers["quality"].(map[string]any); ok {
-			if ans, ok := q["answer"].(string); ok {
-				quality = ans
-			}
-		}
-	}
-	return needsCoach, quality
-}
-
-func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
-	needsCoach, prismQuality := checkPrismFluency(key, reqData.SceneID, reqData.UserText, reqData.HesitationMs)
-
-	sceneDesc := "You are a friendly barista at a neighborhood cafe in Jaipur. Goal: help the user order a coffee/chai in 2 simple English turns (1: take drink & customization, 2: confirm & wrap up politely)."
-	if reqData.SceneID == "office" {
-		sceneDesc = "You are a friendly technical interviewer at an IT office in Jaipur. Goal: conduct a 2-turn mock job interview in clear English (1: ask candidate to introduce themselves and explain their project, 2: ask one quick follow-up about their role or challenge and wrap up encouragingly)."
-	} else if reqData.SceneID == "park" {
-		sceneDesc = "You are a friendly local sitting on a bench at Jaipur City Park. Goal: help the user ask for directions politely in 2 simple English turns (1: give clear landmark directions, 2: confirm they understood and wish them well)."
-	} else if reqData.SceneID == "taxi" {
-		sceneDesc = "You are a friendly taxi driver at a local taxi stand. Goal: help the user book a ride in 2 simple English turns (1: ask destination/confirm route, 2: confirm fare and start ride politely)."
-	}
-
-	systemPrompt := fmt.Sprintf(`%s
-Current scene step: %d (complete after step >= 1 when the user clearly completes their order or confirms their ride).
-Prism signal: needs_coach=%v, quality=%q, hesitationMs=%d.
-
-Respond ONLY with valid JSON matching this schema:
-{
-  "mode": "npc" or "tutor",
-  "npcReply": "short natural Indian English reply from the cafe barista or taxi driver (when mode=npc)",
-  "tutorHindi": "warm reassuring Hindi/Hinglish coaching like 'Sunn, ghabra mat! Isko English me aise bolenge...' (when mode=tutor)",
-  "suggestedEnglish": "clean natural English sentence the learner can repeat (when mode=tutor)",
-  "wordByWord": [{"phrase": "English chunk", "meaning": "Hindi meaning"}],
-  "nextStep": integer,
-  "completed": boolean
-}
-Rules:
-- If the learner spoke Hinglish/Hindi, froze, used fillers like 'uh/umm', or needs_coach=true, set mode="tutor" and keep nextStep=%d, completed=false.
-- If the learner spoke understandable English on topic, set mode="npc", advance nextStep to %d, and set completed=true once they have answered the main request and follow-up (step >= 1).`,
-		sceneDesc, reqData.Step, needsCoach, prismQuality, reqData.HesitationMs, reqData.Step, reqData.Step+1)
-
-	msgs := []map[string]string{
-		{"role": "system", "content": systemPrompt},
-	}
-	for _, h := range reqData.History {
-		role := "user"
-		if h.Role == "npc" {
-			role = "assistant"
-		}
-		msgs = append(msgs, map[string]string{"role": role, "content": h.Text})
-	}
-	msgs = append(msgs, map[string]string{"role": "user", "content": reqData.UserText})
-
-	chatBody, _ := json.Marshal(map[string]any{
-		"model":       "sarvam-105b-conversations",
-		"messages":    msgs,
-		"temperature": 0.4,
-		"max_tokens":  450,
-	})
-
-	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/v2/chat/completions", bytes.NewReader(chatBody))
 	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("api-subscription-key", key)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, err
+		log.Printf("Sarvam Prism call failed: %v", err)
+		return false, ""
 	}
 	defer resp.Body.Close()
 
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("sarvam chat error %d: %s", resp.StatusCode, string(raw))
+		log.Printf("Sarvam Prism returned %d: %s", resp.StatusCode, string(raw))
+		return false, ""
+	}
+
+	var out struct {
+		Answers struct {
+			NeedsCoach struct {
+				Noul float64 `json:"noul"`
+			} `json:"needs_coach"`
+			Quality struct {
+				Choice string `json:"choice"`
+			} `json:"quality"`
+		} `json:"answers"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		log.Printf("Sarvam Prism decode failed: %v", err)
+		return false, ""
+	}
+
+	needsCoach := out.Answers.NeedsCoach.Noul > 0.5
+	quality := out.Answers.Quality.Choice
+	return needsCoach, quality
+}
+
+func sceneBrief(sceneID, twist string) string {
+	switch sceneID {
+	case "office":
+		return fmt.Sprintf("You are a friendly technical interviewer at an IT office in Jaipur. Keep dialogue fresh and conversational. On step 1, inject this surprise follow-up naturally: %q. Complete after the user answers step 1 cleanly.", twist)
+	case "park":
+		return fmt.Sprintf("You are a friendly local sitting on a bench at Jaipur City Park. Keep dialogue warm and natural. On step 1, inject this surprise wrinkle naturally: %q. Complete after the user responds to step 1 cleanly.", twist)
+	case "public_speaking":
+		return fmt.Sprintf("You are an engaged audience member / host at a startup pitch & public speaking meetup. Ask the user to pitch their idea in 2-3 sentences, then on step 1 throw this unexpected audience question: %q. Complete after they handle the question.", twist)
+	case "debate":
+		return fmt.Sprintf("You are a polite debate partner on a stage discussing 'Will AI replace human teachers?'. Acknowledge their opening stance, then on step 1 give this sharp counter-argument: %q. Complete after they rebut cleanly.", twist)
+	case "networking":
+		return fmt.Sprintf("You are a senior product builder at a tech networking mixer. Chat naturally, ask what they are working on, and on step 1 add this conversational curveball: %q. Complete after they respond warmly.", twist)
+	default:
+		return fmt.Sprintf("You are a friendly barista at Chai & Cafe in Jaipur. Keep every session conversational and fresh. On step 1, inject this surprise twist naturally: %q. Complete after the user adapts and replies cleanly.", twist)
+	}
+}
+
+var hinglishKeywords = []string{
+	"bhai", "bhaiya", "ek ", "dena", "chahiye", "mujhe", "kitna", "paisa",
+	"rupay", "jana", "jaana", "cheeni", "kam ", "meetha", "kar do", "kardo",
+	"batao", "help", "madad", "kaise", "kya bolu", "hindi", "samajh", "uh", "umm",
+	"kidhar", "kaha", "kahan", "rasta", "raasta", "mera naam", "maine", "banaya", "kaam", "matlab",
+	"haan", "nahi", "kya", "acha", "achha", "bolo", "bolu", "karna",
+}
+
+func isStuckOrHinglish(text string, hesitationMs int) bool {
+	trimmed := strings.TrimSpace(text)
+	return trimmed == "" || len(strings.Fields(trimmed)) <= 1 || hesitationMs > 2500 || containsAny(strings.ToLower(trimmed), hinglishKeywords)
+}
+
+func extractJSONObject(raw string) string {
+	start := strings.Index(raw, "{")
+	end := strings.LastIndex(raw, "}")
+	if start >= 0 && end > start {
+		return raw[start : end+1]
+	}
+	return raw
+}
+
+func callSarvamChat(key string, msgs []map[string]string, maxTokens int) (string, error) {
+	chatBody, _ := json.Marshal(map[string]any{
+		"model":       "sarvam-105b-conversations",
+		"messages":    msgs,
+		"temperature": 0.65,
+		"max_tokens":  maxTokens,
+	})
+
+	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/v2/chat/completions", bytes.NewReader(chatBody))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("api-subscription-key", key)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("sarvam chat error %d: %s", resp.StatusCode, string(raw))
 	}
 
 	var chatResp struct {
@@ -315,21 +385,203 @@ Rules:
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &chatResp); err != nil || len(chatResp.Choices) == 0 {
-		return nil, fmt.Errorf("empty sarvam chat response")
+		return "", fmt.Errorf("empty sarvam chat response")
+	}
+	return strings.TrimSpace(chatResp.Choices[0].Message.Content), nil
+}
+
+func sceneContextLabel(sceneID string) string {
+	switch sceneID {
+	case "office":
+		return "an IT job interview in English (introducing yourself, explaining your project, and answering follow-ups)"
+	case "park":
+		return "asking a friendly local for directions in English at a city park"
+	case "public_speaking":
+		return "delivering a short public speaking pitch and answering an audience question"
+	case "debate":
+		return "participating in a polite English debate and replying to a counter-argument"
+	case "networking":
+		return "making natural small talk and networking at a tech meetup"
+	default:
+		return "ordering a drink or replying to the barista at a cafe in English"
+	}
+}
+
+func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
+	needsCoach, _ := checkPrismFluency(key, reqData.SceneID, reqData.UserText, reqData.HesitationMs)
+	if isStuckOrHinglish(reqData.UserText, reqData.HesitationMs) {
+		needsCoach = true
 	}
 
-	content := strings.TrimSpace(chatResp.Choices[0].Message.Content)
-	content = strings.TrimPrefix(content, "```json")
-	content = strings.TrimPrefix(content, "```")
-	content = strings.TrimSuffix(content, "```")
-	content = strings.TrimSpace(content)
+	twist := reqData.TwistPrompt
+	if twist == "" {
+		twist = "Sorry, we just ran out of cold coffee — would you like iced tea or a hot cappuccino instead?"
+	}
+	brief := sceneBrief(reqData.SceneID, twist)
+	ctxLabel := sceneContextLabel(reqData.SceneID)
 
-	var out TurnResponse
-	if err := json.Unmarshal([]byte(content), &out); err != nil {
+	lastNpc := ""
+	for i := len(reqData.History) - 1; i >= 0; i-- {
+		if reqData.History[i].Role == "npc" {
+			lastNpc = reqData.History[i].Text
+			break
+		}
+	}
+
+	msgs := []map[string]string{}
+	for _, h := range reqData.History {
+		role := "user"
+		if h.Role == "npc" {
+			role = "assistant"
+		}
+		msgs = append(msgs, map[string]string{"role": role, "content": h.Text})
+	}
+	userPrompt := strings.TrimSpace(reqData.UserText)
+	if userPrompt == "" {
+		userPrompt = "[Learner hesitated or clicked Help]"
+	}
+
+	// Track B1: Gentle Hint (no full answer spoiled)
+	if needsCoach && reqData.HelpLevel == 0 {
+		sys := fmt.Sprintf(`You are an English speaking tutor helping an Indian student practice %s.
+The other person just asked: %q.
+The student hesitated or spoke Hindi/Hinglish: %q.
+Give ONE short, encouraging hint in simple Hinglish/English telling the student HOW to start their reply without giving away the full sentence.
+Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, lastNpc, userPrompt)
+		fullMsgs := []map[string]string{
+			{"role": "system", "content": sys},
+			{"role": "user", "content": userPrompt},
+		}
+
+		rawContent, err := callSarvamChat(key, fullMsgs, 220)
+		if err != nil {
+			return nil, err
+		}
+		var parsed struct {
+			HintText string `json:"hintText"`
+		}
+		if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || strings.TrimSpace(parsed.HintText) == "" {
+			if strings.TrimSpace(rawContent) == "" {
+				return nil, fmt.Errorf("empty hint content")
+			}
+			parsed.HintText = strings.TrimSpace(rawContent)
+		}
+		return &TurnResponse{
+			Mode:          "hint",
+			HintText:      parsed.HintText,
+			NextHelpLevel: 1,
+			NextStep:      reqData.Step,
+			Engine:        "sarvam",
+		}, nil
+	}
+
+	// Track B2: Warm Hindi Coach + Word-by-Word + Solo Repeat
+	if needsCoach {
+		sys := fmt.Sprintf(`You are a warm, friendly Hindi-speaking English Coach helping an Indian student practice %s.
+The other person just asked: %q.
+The student is stuck or spoke Hinglish: %q.
+Reassure the student in casual Hindi (written in Roman Hinglish like "Sunn, ghabra mat! Isko English me aise bolenge..."), give ONE natural English reply that the STUDENT should say next, and break it into 3 simple phrase-to-Hindi pairs.
+Return ONLY valid JSON:
+{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, ctxLabel, lastNpc, userPrompt)
+		fullMsgs := []map[string]string{
+			{"role": "system", "content": sys},
+			{"role": "user", "content": userPrompt},
+		}
+
+		rawContent, err := callSarvamChat(key, fullMsgs, 420)
+		if err != nil {
+			return nil, err
+		}
+		var parsed struct {
+			TutorHindi       string     `json:"tutorHindi"`
+			SuggestedEnglish string     `json:"suggestedEnglish"`
+			WordByWord       []WordHint `json:"wordByWord"`
+		}
+		if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || parsed.SuggestedEnglish == "" {
+			return nil, fmt.Errorf("invalid tutor json: %s", rawContent)
+		}
+		return &TurnResponse{
+			Mode:             "tutor",
+			TutorHindi:       parsed.TutorHindi,
+			SuggestedEnglish: parsed.SuggestedEnglish,
+			WordByWord:       parsed.WordByWord,
+			MustRepeatSolo:   true,
+			NextHelpLevel:    2,
+			NextStep:         reqData.Step,
+			Engine:           "sarvam",
+		}, nil
+	}
+
+	// Track A1: Opening reply + Surprise Twist (step == 0)
+	if reqData.Step == 0 {
+		sys := fmt.Sprintf(`%s
+Variation seed: %d. The learner just responded clearly in English. Reply naturally in 1-2 short sentences AND naturally deliver this surprise twist: %q.
+Return ONLY valid JSON: {"npcReply": "..."}`, brief, reqData.SessionSeed, twist)
+		fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
+		fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
+
+		rawContent, err := callSarvamChat(key, fullMsgs, 240)
+		if err != nil {
+			return nil, err
+		}
+		var parsed struct {
+			NpcReply string `json:"npcReply"`
+		}
+		if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || strings.TrimSpace(parsed.NpcReply) == "" {
+			if strings.TrimSpace(rawContent) == "" {
+				return nil, fmt.Errorf("empty npc reply")
+			}
+			parsed.NpcReply = strings.TrimSpace(rawContent)
+		}
+		return &TurnResponse{
+			Mode:           "npc",
+			NpcReply:       parsed.NpcReply,
+			IsSurprise:     true,
+			NextHelpLevel:  0,
+			MustRepeatSolo: false,
+			NextStep:       1,
+			Engine:         "sarvam",
+		}, nil
+	}
+
+	// Track A2: Final reply + Session Report Card (step >= 1)
+	sys := fmt.Sprintf(`%s
+The learner handled your surprise twist cleanly! Reply warmly in 1-2 short sentences to wrap up the conversation, and generate their Report Card.
+Return ONLY valid JSON:
+{
+  "npcReply": "...",
+  "reportCard": {
+    "clarityScore": 8,
+    "confidenceScore": 9,
+    "strength": "what they did well",
+    "improvementTip": "one practical tip",
+    "difficultSentences": [{"english": "...", "hindi": "..."}],
+    "realLifeTask": "one small real-world challenge today"
+  }
+}`, brief)
+	fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
+	fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
+
+	rawContent, err := callSarvamChat(key, fullMsgs, 600)
+	if err != nil {
 		return nil, err
 	}
-	out.Engine = "sarvam"
-	return &out, nil
+	var parsed struct {
+		NpcReply   string      `json:"npcReply"`
+		ReportCard *ReportCard `json:"reportCard"`
+	}
+	if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || parsed.ReportCard == nil {
+		return nil, fmt.Errorf("invalid completion json: %s", rawContent)
+	}
+	return &TurnResponse{
+		Mode:          "npc",
+		NpcReply:      parsed.NpcReply,
+		NextHelpLevel: 0,
+		NextStep:      2,
+		Completed:     true,
+		ReportCard:    parsed.ReportCard,
+		Engine:        "sarvam",
+	}, nil
 }
 
 func containsAny(text string, words []string) bool {
@@ -342,204 +594,341 @@ func containsAny(text string, words []string) bool {
 	return false
 }
 
+func pickVariant(seed int64, step int, items []string) string {
+	if len(items) == 0 {
+		return ""
+	}
+	r := rand.New(rand.NewSource(seed + int64(step*37) + time.Now().UnixNano()%5))
+	return items[r.Intn(len(items))]
+}
+
 func localFallbackTurn(reqData TurnRequest) TurnResponse {
 	text := strings.TrimSpace(reqData.UserText)
-	lower := strings.ToLower(text)
+	needsHelp := isStuckOrHinglish(text, reqData.HesitationMs)
 
-	hinglishTriggers := []string{
-		"bhai", "bhaiya", "ek ", "dena", "chahiye", "mujhe", "kitna", "paisa",
-		"rupay", "jana", "jaana", "cheeni", "kam ", "meetha", "kar do", "kardo",
-		"batao", "help", "madad", "kaise", "kya bolu", "hindi", "samajh", "uh", "umm",
-		"kidhar", "kaha", "kahan", "rasta", "raasta", "mera naam", "maine", "banaya", "kaam", "matlab",
-	}
+	// Stage 1: Hint first, Stage 2: Hindi Coach + Solo Repeat
+	if needsHelp {
+		if reqData.HelpLevel == 0 {
+			hintMap := map[string][2]string{
+				"cafe":            {"Hint: Start politely with \"Could I have...\" and mention your drink & sugar preference.", "Hint: Don't worry about the surprise! Pick an alternative drink and ask politely."},
+				"office":          {"Hint: Say your name, what you study/do, and one line about what your project solves.", "Hint: Mention one thing you built yourself and one challenge you solved."},
+				"park":            {"Hint: Start with \"Excuse me, could you tell me the way to...\" and name the place.", "Hint: Confirm the directions or ask how many minutes it will take to walk."},
+				"public_speaking": {"Hint: Open with a strong hook: \"Imagine if...\" or \"The problem we solve is...\"", "Hint: Acknowledge the question (\"Great question!\") and give one clear example."},
+				"debate":          {"Hint: State your side clearly: \"I believe... because...\" with one reason.", "Hint: Respect the other point (\"That's fair, however...\") and add your counter."},
+				"networking":      {"Hint: Greet warmly with your name, role/college, and what excites you.", "Hint: Ask them a curious follow-up question about their work!"},
+			}
+			pair := hintMap[reqData.SceneID]
+			if pair[0] == "" {
+				pair = hintMap["cafe"]
+			}
+			idx := 0
+			if reqData.Step > 0 {
+				idx = 1
+			}
+			return TurnResponse{
+				Mode:          "hint",
+				HintText:      pair[idx],
+				NextHelpLevel: 1,
+				NextStep:      reqData.Step,
+				Engine:        "local",
+			}
+		}
 
-	needsHelp := text == "" || len(strings.Fields(text)) <= 1 || reqData.HesitationMs > 2600 || containsAny(lower, hinglishTriggers)
-
-	if reqData.SceneID == "office" {
-		if needsHelp {
+		// HelpLevel >= 1 -> Full Hindi Coach + force solo repeat
+		switch reqData.SceneID {
+		case "office":
 			if reqData.Step == 0 {
 				return TurnResponse{
 					Mode:             "tutor",
-					TutorHindi:       "Ghabra mat! Interviewer ke saamne apna introduction aur project confidence se aise bolo:",
-					SuggestedEnglish: "Hi, I am a computer science student, and I built an AI speaking app to help learners practice English.",
+					TutorHindi:       "Sunn, ghabra mat! Interviewer ko apna intro aur project simple aur clear English me aise bolo:",
+					SuggestedEnglish: "Hi, I am a computer science student and I built a voice coach app to help learners speak English.",
 					WordByWord: []WordHint{
 						{Phrase: "I am a ... student", Meaning: "Main ... ka student hoon"},
-						{Phrase: "and I built", Meaning: "aur maine banaya hai"},
-						{Phrase: "to help learners practice", Meaning: "taaki learners practice kar sakein"},
+						{Phrase: "I built a voice coach", Meaning: "Maine ek voice coach banaya"},
+						{Phrase: "to help learners speak", Meaning: "taaki learners bol sakein"},
 					},
-					NextStep: 0,
-					Engine:   "local",
+					MustRepeatSolo: true,
+					NextHelpLevel:  2,
+					NextStep:       0,
+					Engine:         "local",
 				}
 			}
 			return TurnResponse{
 				Mode:             "tutor",
-				TutorHindi:       "Bahut badhiya! Ab apna role aur challenge clearly samjhane ke liye yeh line bolo:",
-				SuggestedEnglish: "I worked on the backend and interface, and my main challenge was keeping voice responses fast.",
+				TutorHindi:       "Ab unke surprise question ka jawab confidence ke saath aise do:",
+				SuggestedEnglish: "Because real conversations move fast, so our app coaches you in Hindi the moment you freeze.",
 				WordByWord: []WordHint{
-					{Phrase: "I worked on", Meaning: "Maine ... par kaam kiya"},
-					{Phrase: "my main challenge was", Meaning: "meri sabse badi chunauti thi"},
-					{Phrase: "keeping responses fast", Meaning: "jawab jaldi aur smooth rakhna"},
+					{Phrase: "Because real conversations", Meaning: "Kyunki asli baatcheet"},
+					{Phrase: "move fast", Meaning: "tez chalti hai"},
+					{Phrase: "the moment you freeze", Meaning: "jaise hi aap rukte ho"},
 				},
-				NextStep: 1,
-				Engine:   "local",
+				MustRepeatSolo: true,
+				NextHelpLevel:  2,
+				NextStep:       1,
+				Engine:         "local",
 			}
-		}
-
-		if reqData.Step == 0 {
-			return TurnResponse{
-				Mode:     "npc",
-				NpcReply: "That sounds like a really useful project! Which part did you build yourself, and what was your biggest challenge?",
-				NextStep: 1,
-				Engine:   "local",
-			}
-		}
-		return TurnResponse{
-			Mode:      "npc",
-			NpcReply:  "Great explanation — you explained that very clearly! Thank you for coming in today, we will be in touch soon.",
-			NextStep:  2,
-			Completed: true,
-			Engine:    "local",
-		}
-	}
-
-	if reqData.SceneID == "park" {
-		if needsHelp {
+		case "park":
 			if reqData.Step == 0 {
 				return TurnResponse{
 					Mode:             "tutor",
-					TutorHindi:       "Ghabra mat! Park me kisi se politely rasta puchne ke liye yeh simple English line bolo:",
-					SuggestedEnglish: "Excuse me, could you tell me the way to the nearest metro station?",
+					TutorHindi:       "Ghabra mat! Park me kisi se politely rasta puchne ke liye yeh line bolo:",
+					SuggestedEnglish: "Excuse me, could you please tell me the way to the nearest metro station?",
 					WordByWord: []WordHint{
-						{Phrase: "Excuse me", Meaning: "Maaf kijiyega (polite start)"},
-						{Phrase: "could you tell me", Meaning: "kya aap mujhe bata sakte hain"},
+						{Phrase: "Excuse me", Meaning: "Maaf kijiyega (polite)"},
+						{Phrase: "could you tell me", Meaning: "kya aap bata sakte hain"},
 						{Phrase: "the way to", Meaning: "...jaane ka rasta"},
 					},
-					NextStep: 0,
-					Engine:   "local",
+					MustRepeatSolo: true,
+					NextHelpLevel:  2,
+					NextStep:       0,
+					Engine:         "local",
 				}
 			}
 			return TurnResponse{
 				Mode:             "tutor",
-				TutorHindi:       "Bahut badhiya! Ab rasta samajhne ke baad thank you bolne ke liye yeh bolo:",
-				SuggestedEnglish: "Got it, walk straight and turn right at the gate. Thank you so much!",
+				TutorHindi:       "Bahut badhiya! Gate band hone ke surprise par aise pucho:",
+				SuggestedEnglish: "No problem, I can walk a bit extra. Which alternate gate should I take?",
 				WordByWord: []WordHint{
-					{Phrase: "Got it", Meaning: "Samajh aa gaya"},
-					{Phrase: "walk straight and turn right", Meaning: "seedhe jaakar right mudna hai"},
-					{Phrase: "Thank you so much", Meaning: "Bahut dhanyavaad"},
+					{Phrase: "No problem", Meaning: "Koi baat nahi"},
+					{Phrase: "walk a bit extra", Meaning: "thoda zyada chal sakta hoon"},
+					{Phrase: "alternate gate", Meaning: "doosra rasta / gate"},
 				},
-				NextStep: 1,
-				Engine:   "local",
+				MustRepeatSolo: true,
+				NextHelpLevel:  2,
+				NextStep:       1,
+				Engine:         "local",
 			}
-		}
-
-		if reqData.Step == 0 {
+		case "public_speaking":
 			return TurnResponse{
-				Mode:     "npc",
-				NpcReply: "Sure! Just walk straight out of the park gate, turn right on the main road, and the Metro Station is two minutes ahead. Got it?",
-				NextStep: 1,
-				Engine:   "local",
+				Mode:             "tutor",
+				TutorHindi:       "Stage par confidence dikhane ke liye apni baat chhoti aur sharp lines me aise rakho:",
+				SuggestedEnglish: "Great question! Even a five-minute daily voice session builds real-world confidence faster than reading books.",
+				WordByWord: []WordHint{
+					{Phrase: "Great question", Meaning: "Bahut achha sawaal"},
+					{Phrase: "builds real-world confidence", Meaning: "asli confidence badhata hai"},
+					{Phrase: "faster than", Meaning: "...se zyada tezi se"},
+				},
+				MustRepeatSolo: true,
+				NextHelpLevel:  2,
+				NextStep:       reqData.Step,
+				Engine:         "local",
 			}
-		}
-		return TurnResponse{
-			Mode:      "npc",
-			NpcReply:  "You're very welcome! Have a lovely walk ahead!",
-			NextStep:  2,
-			Completed: true,
-			Engine:    "local",
-		}
-	}
-
-	if reqData.SceneID == "taxi" {
-		if needsHelp {
+		case "debate":
+			return TurnResponse{
+				Mode:             "tutor",
+				TutorHindi:       "Debate me saamne wale ki baat maan kar apna point aise strong rakho:",
+				SuggestedEnglish: "That is a fair point, however AI tutors give shy students a judgment-free space to practice daily.",
+				WordByWord: []WordHint{
+					{Phrase: "That is a fair point", Meaning: "Aapki baat sahi hai"},
+					{Phrase: "however", Meaning: "lekin / phir bhi"},
+					{Phrase: "judgment-free space", Meaning: "bina dar ke practice ki jagah"},
+				},
+				MustRepeatSolo: true,
+				NextHelpLevel:  2,
+				NextStep:       reqData.Step,
+				Engine:         "local",
+			}
+		case "networking":
+			return TurnResponse{
+				Mode:             "tutor",
+				TutorHindi:       "Meetup me natural conversation badhane ke liye apna kaam bata kar unse sawaal pucho:",
+				SuggestedEnglish: "Nice to meet you! I am working on voice AI tools — what kind of projects are you building lately?",
+				WordByWord: []WordHint{
+					{Phrase: "Nice to meet you", Meaning: "Aapse milkar achha laga"},
+					{Phrase: "I am working on", Meaning: "Main ... par kaam kar raha hoon"},
+					{Phrase: "what are you building lately", Meaning: "aajkal aap kya bana rahe hain"},
+				},
+				MustRepeatSolo: true,
+				NextHelpLevel:  2,
+				NextStep:       reqData.Step,
+				Engine:         "local",
+			}
+		default: // cafe
 			if reqData.Step == 0 {
 				return TurnResponse{
 					Mode:             "tutor",
-					TutorHindi:       "Ghabra mat! Driver ko apni jagah aur jaane ka puchne ke liye aise simple English bolo:",
-					SuggestedEnglish: "Hello, I would like to go to the railway station. How much is the fare?",
+					TutorHindi:       "Sunn, yaha tu thoda atak gaya — ghabra mat! Cafe me politely order aise karte hain:",
+					SuggestedEnglish: "Hi, could I please get a cold coffee with less sugar?",
 					WordByWord: []WordHint{
-						{Phrase: "I would like to go to", Meaning: "Mujhe ... jaana hai (polite)"},
-						{Phrase: "the railway station", Meaning: "railway station"},
-						{Phrase: "How much is the fare?", Meaning: "Kiraya kitna hoga?"},
+						{Phrase: "Could I please get", Meaning: "Kya mujhe mil sakta hai"},
+						{Phrase: "a cold coffee", Meaning: "ek cold coffee"},
+						{Phrase: "with less sugar", Meaning: "kam cheeni ke saath"},
 					},
-					NextStep: 0,
-					Engine:   "local",
+					MustRepeatSolo: true,
+					NextHelpLevel:  2,
+					NextStep:       0,
+					Engine:         "local",
 				}
 			}
 			return TurnResponse{
 				Mode:             "tutor",
-				TutorHindi:       "Bahut badhiya! Ab kiraya confirm karke ride start karne ke liye yeh line bolo:",
-				SuggestedEnglish: "Okay, that sounds fair. Please take the main road and drop me at the gate.",
+				TutorHindi:       "Koi baat nahi, cold coffee khatam ho gayi! Ab doosri drink aise choose karo:",
+				SuggestedEnglish: "That is totally fine, I will take an iced tea with less ice instead, please.",
 				WordByWord: []WordHint{
-					{Phrase: "That sounds fair", Meaning: "Yeh theek lag raha hai"},
-					{Phrase: "Please take the main road", Meaning: "Kripya main road se chaliye"},
-					{Phrase: "drop me at the gate", Meaning: "mujhe gate par utaar dena"},
+					{Phrase: "That is totally fine", Meaning: "Bilkul theek hai"},
+					{Phrase: "I will take ... instead", Meaning: "Main iske badle ... lunga"},
+					{Phrase: "with less ice", Meaning: "kam barf ke saath"},
 				},
-				NextStep: 1,
-				Engine:   "local",
+				MustRepeatSolo: true,
+				NextHelpLevel:  2,
+				NextStep:       1,
+				Engine:         "local",
 			}
-		}
-
-		if reqData.Step == 0 {
-			return TurnResponse{
-				Mode:     "npc",
-				NpcReply: "Sure sir, I can take you there. The metered fare will be around 180 rupees. Should we start?",
-				NextStep: 1,
-				Engine:   "local",
-			}
-		}
-		return TurnResponse{
-			Mode:      "npc",
-			NpcReply:  "Perfect, please hop in! We will reach in about 15 minutes. Have a great ride!",
-			NextStep:  2,
-			Completed: true,
-			Engine:    "local",
 		}
 	}
 
-	// Default: Cafe scene
-	if needsHelp {
-		if reqData.Step == 0 {
-			return TurnResponse{
-				Mode:             "tutor",
-				TutorHindi:       "Sunn, yaha tu thoda atak gaya — ghabra mat! Cafe me politely order karne ke liye yeh bolo:",
-				SuggestedEnglish: "Hi, could I please have a cold coffee with less sugar?",
-				WordByWord: []WordHint{
-					{Phrase: "Could I please have", Meaning: "Kya mujhe mil sakta hai (polite)"},
-					{Phrase: "a cold coffee", Meaning: "ek cold coffee"},
-					{Phrase: "with less sugar", Meaning: "kam cheeni ke saath"},
-				},
-				NextStep: 0,
-				Engine:   "local",
-			}
-		}
-		return TurnResponse{
-			Mode:             "tutor",
-			TutorHindi:       "Shabaash! Ab order confirm karke bill ya Wi-Fi puchne ke liye aise bolo:",
-			SuggestedEnglish: "Medium size is great, thank you. Also, could you share the Wi-Fi password?",
-			WordByWord: []WordHint{
-				{Phrase: "Medium size is great", Meaning: "Medium size theek rahega"},
-				{Phrase: "could you share", Meaning: "kya aap bata sakte hain"},
-				{Phrase: "the Wi-Fi password", Meaning: "Wi-Fi ka password"},
-			},
-			NextStep: 1,
-			Engine:   "local",
-		}
-	}
-
+	// Fluent English response -> Step 0 throws a fresh Surprise Twist, Step 1 completes with Report Card
 	if reqData.Step == 0 {
+		surprises := map[string][]string{
+			"cafe": {
+				"Oh! Sorry sir, our cold coffee blender just stopped working. Would you like an iced Americano or hot masala chai instead?",
+				"Actually, we just ran out of regular milk — we only have almond or oat milk left. Would one of those work for you?",
+				"Sure thing! By the way, our card machine is down right now — will UPI or cash be okay with you?",
+			},
+			"office": {
+				"Interesting project! Quick curveball though: why wouldn't someone just use a normal chatbot instead of your app?",
+				"Nice introduction! Suppose you only had 48 hours to improve one thing in this project — what would you fix first?",
+			},
+			"park": {
+				"I can help! Just a heads-up though, the east park gate is closed for repairs today — do you mind taking the slightly longer side lane?",
+				"Sure, go straight past the fountain! Wait — are you heading to the North entry or the ticket counter side?",
+			},
+			"public_speaking": {
+				"Great opening! Quick audience question: how do you keep users from getting bored after day three?",
+				"Strong hook! What if a user is in a super noisy bus or hostel — can they still practice?",
+			},
+			"debate": {
+				"Good point! But let me challenge that: don't students get lazy if an AI always rescues them in Hindi?",
+				"Interesting angle — yet isn't speaking to a human teacher still irreplaceable for body language?",
+			},
+			"networking": {
+				"Oh awesome! Funny coincidence, I am hiring interns next month — what is one project you are genuinely proud of?",
+				"That sounds super cool! Wait, I have to grab a coffee in two minutes — give me the 15-second version of what you're looking to learn!",
+			},
+		}
+		pool := surprises[reqData.SceneID]
+		if len(pool) == 0 {
+			pool = surprises["cafe"]
+		}
+		twistReply := reqData.TwistPrompt
+		if twistReply == "" {
+			twistReply = pickVariant(reqData.SessionSeed, 0, pool)
+		}
 		return TurnResponse{
-			Mode:     "npc",
-			NpcReply: "Certainly sir! Would you like a medium or large size, and is there anything else I can get you?",
-			NextStep: 1,
-			Engine:   "local",
+			Mode:           "npc",
+			NpcReply:       twistReply,
+			IsSurprise:     true,
+			NextHelpLevel:  0,
+			MustRepeatSolo: false,
+			NextStep:       1,
+			Engine:         "local",
 		}
 	}
+
+	// Step >= 1 -> Complete + Rich Report Card
+	reports := map[string]struct {
+		closing string
+		card    ReportCard
+	}{
+		"cafe": {
+			closing: "Awesome, coming right up! Your order will be ready in two minutes — enjoy!",
+			card: ReportCard{
+				ClarityScore:    8,
+				ConfidenceScore: 9,
+				Strength:        "You handled a sudden menu/payment change politely without panicking.",
+				ImprovementTip:  "Use softening phrases like 'Could I have...' or 'Instead, I'll take...' for even smoother tone.",
+				DifficultSentences: []SavedSentence{
+					{English: "Could I please get a cold coffee with less sugar?", Hindi: "Kya mujhe kam cheeni ke saath cold coffee mil sakti hai?"},
+					{English: "That is totally fine, I will take an iced tea instead.", Hindi: "Koi baat nahi, main iske badle iced tea lunga."},
+				},
+				RealLifeTask: "Visit your nearest café or tea stall today and order your drink using one polite English sentence.",
+			},
+		},
+		"office": {
+			closing: "Great answer — you explained the 'why' clearly and stayed calm under pressure. We'll be in touch soon!",
+			card: ReportCard{
+				ClarityScore:    9,
+				ConfidenceScore: 8,
+				Strength:        "You answered an unexpected follow-up directly instead of repeating memorized lines.",
+				ImprovementTip:  "Keep answers structured: 1 sentence context, 1 sentence what you built, 1 sentence impact.",
+				DifficultSentences: []SavedSentence{
+					{English: "I built a voice coach app to help learners speak English.", Hindi: "Maine learners ko English bolne me madad karne ke liye voice coach app banaya."},
+					{English: "My main focus was keeping responses fast and natural.", Hindi: "Mera main focus jawab ko tez aur natural rakhna tha."},
+				},
+				RealLifeTask: "Explain your current project out loud to a friend or mirror in 30 seconds in English today.",
+			},
+		},
+		"park": {
+			closing: "You've got it! Follow that path and you'll reach in five minutes. Have a great day!",
+			card: ReportCard{
+				ClarityScore:    8,
+				ConfidenceScore: 9,
+				Strength:        "You approached a stranger politely and adapted when the route changed.",
+				ImprovementTip:  "Repeat the key landmark back ('So, turn right after the gate?') to double-check directions.",
+				DifficultSentences: []SavedSentence{
+					{English: "Excuse me, could you tell me the way to the metro station?", Hindi: "Maaf kijiyega, kya aap metro station ka rasta bata sakte hain?"},
+					{English: "Which alternate gate should I take?", Hindi: "Mujhe kaunsa doosra gate lena chahiye?"},
+				},
+				RealLifeTask: "Next time you are outside, ask someone a quick direction or time question politely in English.",
+			},
+		},
+		"public_speaking": {
+			closing: "Big round of applause! You owned the stage and handled that audience curveball cleanly.",
+			card: ReportCard{
+				ClarityScore:    9,
+				ConfidenceScore: 9,
+				Strength:        "You opened clearly and stayed composed when interrupted by an audience question.",
+				ImprovementTip:  "Pause for 1 second before answering a tough question — it makes you sound authoritative.",
+				DifficultSentences: []SavedSentence{
+					{English: "Great question! Here is how we solve that in practice.", Hindi: "Bahut achha sawaal! Asal me hum ise aise solve karte hain."},
+					{English: "What makes this useful is daily five-minute practice.", Hindi: "Ise useful banata hai roz 5 minute ki practice."},
+				},
+				RealLifeTask: "Record a 30-second voice note pitching one idea you care about in English.",
+			},
+		},
+		"debate": {
+			closing: "Sharp rebuttal! You respected the opposing view while holding your ground cleanly.",
+			card: ReportCard{
+				ClarityScore:    8,
+				ConfidenceScore: 9,
+				Strength:        "You didn't just disagree — you acknowledged the counter-point before rebutting it.",
+				ImprovementTip:  "Use bridge words like 'However', 'On the other hand', or 'In practice' to sharpen contrast.",
+				DifficultSentences: []SavedSentence{
+					{English: "That is a fair point, however practice needs a safe space.", Hindi: "Yeh point sahi hai, lekin practice ke liye safe jagah chahiye."},
+					{English: "In practice, learners hesitate more from fear than grammar.", Hindi: "Asal me learners grammar se zyada dar ki wajah se rukte hain."},
+				},
+				RealLifeTask: "Pick one news topic tonight and speak two points for and against it out loud in English.",
+			},
+		},
+		"networking": {
+			closing: "Loved chatting with you! Let's definitely stay connected — enjoy the rest of the meetup.",
+			card: ReportCard{
+				ClarityScore:    9,
+				ConfidenceScore: 9,
+				Strength:        "You kept the conversation two-way instead of giving one-word answers.",
+				ImprovementTip:  "Always end your intro with an open question ('What are you working on?') to keep flow natural.",
+				DifficultSentences: []SavedSentence{
+					{English: "Nice to meet you! What kind of projects are you working on lately?", Hindi: "Milkar achha laga! Aajkal aap kis tarah ke projects par kaam kar rahe hain?"},
+					{English: "I would love to stay in touch and learn from your work.", Hindi: "Main connected rehna aur aapke kaam se seekhna chahunga."},
+				},
+				RealLifeTask: "Say hello and strike up a 2-sentence English chat with someone new at college or work today.",
+			},
+		},
+	}
+
+	entry, ok := reports[reqData.SceneID]
+	if !ok {
+		entry = reports["cafe"]
+	}
+
 	return TurnResponse{
-		Mode:      "npc",
-		NpcReply:  "Got it! Your order will be ready in two minutes, and our Wi-Fi password is on the receipt. Enjoy!",
-		NextStep:  2,
-		Completed: true,
-		Engine:    "local",
+		Mode:          "npc",
+		NpcReply:      entry.closing,
+		NextHelpLevel: 0,
+		NextStep:      2,
+		Completed:     true,
+		ReportCard:    &entry.card,
+		Engine:        "local",
 	}
 }
 
@@ -568,6 +957,26 @@ func handleTurn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, localFallbackTurn(reqData))
 }
 
+func pickTTSSpeaker(role, sceneID string) (speaker string, lang string, pace float64) {
+	if role == "tutor" {
+		return "ishita_enhi_companion", "hi-IN", 0.98
+	}
+	switch sceneID {
+	case "office":
+		return "dev_en_conversational", "en-IN", 1.0
+	case "park":
+		return "roopa_en_conversational", "en-IN", 1.0
+	case "debate":
+		return "dev_en_conversational", "en-IN", 1.02
+	case "networking":
+		return "aparna_en_companion", "en-IN", 1.0
+	case "public_speaking":
+		return "kalpit_en_edtech", "en-IN", 1.0
+	default:
+		return "simran_en_conversation", "en-IN", 1.0
+	}
+}
+
 func handleTTS(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -582,19 +991,15 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 
 	key := sarvamKey()
 	if key == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true})
+		log.Printf("Sarvam TTS fallback: SARVAM_API_KEY not configured")
+		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": "missing_api_key"})
 		return
 	}
 
+	speaker, defaultLang, pace := pickTTSSpeaker(reqData.Role, reqData.SceneID)
 	lang := reqData.LanguageCode
-	speaker := "ritu_en_edtech"
-	if reqData.Role == "tutor" {
-		if lang == "" {
-			lang = "hi-IN"
-		}
-		speaker = "kavya_hi_conversational"
-	} else if lang == "" {
-		lang = "en-IN"
+	if lang == "" {
+		lang = defaultLang
 	}
 
 	body, _ := json.Marshal(map[string]any{
@@ -602,33 +1007,40 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 		"language_code":      lang,
 		"model":              "bulbul:v4-flash",
 		"speaker":            speaker,
-		"pace":               0.96,
+		"pace":               pace,
 		"speech_sample_rate": 24000,
 	})
 
 	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/text-to-speech", bytes.NewReader(body))
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true})
+		log.Printf("Sarvam TTS fallback (speaker=%s): request build error: %v", speaker, err)
+		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": "request_error"})
 		return
 	}
 	req.Header.Set("api-subscription-key", key)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := httpClient.Do(req)
-	if err != nil || resp.StatusCode >= 300 {
-		if resp != nil {
-			resp.Body.Close()
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true})
+	if err != nil {
+		log.Printf("Sarvam TTS fallback (speaker=%s): http error: %v", speaker, err)
+		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": "http_error"})
 		return
 	}
 	defer resp.Body.Close()
 
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		log.Printf("Sarvam TTS fallback (speaker=%s, status=%d): %s", speaker, resp.StatusCode, string(raw))
+		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": fmt.Sprintf("sarvam_http_%d", resp.StatusCode)})
+		return
+	}
+
 	var ttsResp struct {
 		Audios []string `json:"audios"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&ttsResp); err != nil || len(ttsResp.Audios) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true})
+	if err := json.Unmarshal(raw, &ttsResp); err != nil || len(ttsResp.Audios) == 0 {
+		log.Printf("Sarvam TTS fallback (speaker=%s): invalid/empty audio response: %v", speaker, err)
+		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": "empty_audio"})
 		return
 	}
 
@@ -636,6 +1048,8 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 		"audioBase64": ttsResp.Audios[0],
 		"format":      "wav",
 		"engine":      "sarvam",
+		"model":       "bulbul:v4-flash",
+		"speaker":     speaker,
 	})
 }
 

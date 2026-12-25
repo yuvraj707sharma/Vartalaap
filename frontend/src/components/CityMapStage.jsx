@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Sparkles } from 'lucide-react';
-import { LOCATIONS, PREVIEW_PINS } from '../scene/locations.js';
+import { JAIPUR_LOCATIONS, PREVIEW_PINS } from '../scene/locations.js';
 
 export default function CityMapStage({ completedIds, onOpenLocation }) {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
@@ -88,8 +88,8 @@ export default function CityMapStage({ completedIds, onOpenLocation }) {
         {/* Subtle fountain shimmer in City Park on map */}
         <div className="map-fountain-ripple" aria-hidden="true" />
 
-        {/* Playable Location Hotspots: Chai & Café + City Park */}
-        {LOCATIONS.map((loc) => {
+        {/* Playable Location Hotspots: Chai & Café, IT Office, City Park */}
+        {JAIPUR_LOCATIONS.map((loc) => {
           const isDone = completedIds.includes(loc.id);
           return (
             <button

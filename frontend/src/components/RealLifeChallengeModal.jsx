@@ -1,6 +1,12 @@
 import { Coffee, Sun, Trophy } from 'lucide-react';
 
-export default function RealLifeChallengeModal({ points, completedCount, onClose, onResetToday }) {
+export default function RealLifeChallengeModal({
+  points,
+  completedCount,
+  latestTask,
+  onClose,
+  onResetToday,
+}) {
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="reallife-title">
       <div className="modal-card reallife-card">
@@ -12,19 +18,19 @@ export default function RealLifeChallengeModal({ points, completedCount, onClose
         <h2 id="reallife-title">Now go try this in real life!</h2>
 
         <p className="reallife-card__msg">
-          You finished {completedCount} {completedCount === 1 ? 'task' : 'tasks'} and earned{' '}
-          <b>{points} {points === 1 ? 'point' : 'points'}</b>. Screen practice is only the warmup—real
-          confidence comes when you speak outside.
+          You finished <b>{completedCount}</b> {completedCount === 1 ? 'scene' : 'scenes'} and
+          earned <b>{points} {points === 1 ? 'point' : 'points'}</b>. Close the app now and try
+          speaking outside for real!
         </p>
 
         <div className="reallife-box">
           <div className="reallife-box__title">
             <Coffee size={15} />
-            <span>Your Real-World Mission Today</span>
+            <span>Your Real-Life Task Today</span>
           </div>
           <p>
-            Walk into your nearest café, tea stall, or local shop today and order one thing in
-            English—then come back again tomorrow!
+            {latestTask ||
+              'Walk into your nearest café, tea stall, or shop today and order or ask for something in English — then come back tomorrow!'}
           </p>
         </div>
 
@@ -37,10 +43,10 @@ export default function RealLifeChallengeModal({ points, completedCount, onClose
 
         <div className="reallife-actions">
           <button type="button" className="primary-cta" onClick={onClose}>
-            Done for Today — See You Tomorrow!
+            Got It — See You Tomorrow!
           </button>
           <button type="button" className="ghost-btn" onClick={onResetToday}>
-            Practice Another Round
+            Practice Another Scene
           </button>
         </div>
       </div>
