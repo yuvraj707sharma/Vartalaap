@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"context"
@@ -66,6 +67,7 @@ type TurnRequest struct {
 	SessionSeed        int64     `json:"sessionSeed"`
 	IncludeAudio       bool      `json:"includeAudio,omitempty"`
 	CoachLang          string    `json:"coachLang,omitempty"` // e.g. hi-IN, bn-IN, ta-IN, te-IN, mr-IN, gu-IN, kn-IN, ml-IN, pa-IN, od-IN
+	DocumentContext    string    `json:"documentContext,omitempty"`
 }
 
 type TurnResponse struct {
@@ -747,6 +749,12 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 		twist = "Sorry, we just ran out of cold coffee — would you like iced tea or a hot cappuccino instead?"
 	}
 	brief := sceneBrief(reqData.SceneID, twist)
+	if docCtx := strings.TrimSpace(reqData.DocumentContext); docCtx != "" {
+		if len(docCtx) > 1600 {
+			docCtx = docCtx[:1600]
+		}
+		brief += fmt.Sprintf(" The learner uploaded their own resume/notes excerpt: %q. Ground your follow-up question or Feynman misconception directly in this material.", docCtx)
+	}
 	ctxLabel := sceneContextLabel(reqData.SceneID)
 
 	lastNpc := ""
@@ -826,6 +834,13 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 	if npcRes != nil {
 		npcRes.ComposureScore = prism.ComposureScore
 		npcRes.StanceSignal = prism.StanceSignal
+		if npcRes.ReportCard != nil {
+			if prism.StanceSignal == "contradicted" {
+				npcRes.ReportCard.ConsistencyVerdict = "Sarvam Prism spotted a contradiction between your opening stance and your reply under pressure. Keep your core argument anchored!"
+			} else if prism.StanceSignal == "caved_pressure" {
+				npcRes.ReportCard.ConsistencyVerdict = "Sarvam Prism flagged that you softened or conceded your stance under pushback—practice holding firm politely."
+			}
+		}
 	}
 	return npcRes, npcErr
 }
@@ -1541,6 +1556,212 @@ func handleTranslate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func extractTextFromDocZip(rawZip []byte) string {
+	zr, err := zip.NewReader(bytes.NewReader(rawZip), int64(len(rawZip)))
+	if err != nil {
+		return strings.TrimSpace(string(rawZip))
+	}
+	var mdText, fallbackText string
+	for _, f := range zr.File {
+		name := strings.ToLower(f.Name)
+		rc, err := f.Open()
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(rc, 256*1024))
+		rc.Close()
+		txt := strings.TrimSpace(string(b))
+		if txt == "" {
+			continue
+		}
+		if strings.HasSuffix(name, ".md") || strings.HasSuffix(name, ".txt") {
+			mdText += txt + "\n"
+		} else if fallbackText == "" {
+			fallbackText = txt
+		}
+	}
+	if strings.TrimSpace(mdText) != "" {
+		return strings.TrimSpace(mdText)
+	}
+	return strings.TrimSpace(fallbackText)
+}
+
+func handleDocParse(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+
+	key := sarvamKey()
+	if key == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "SARVAM_API_KEY not configured"})
+		return
+	}
+
+	if err := r.ParseMultipartForm(12 << 20); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid multipart document upload"})
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "document file is required"})
+		return
+	}
+	defer file.Close()
+
+	fileBytes, err := io.ReadAll(io.LimitReader(file, 10<<20))
+	if err != nil || len(fileBytes) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "empty document file"})
+		return
+	}
+
+	sceneID := strings.TrimSpace(r.FormValue("sceneId"))
+	start := time.Now()
+
+	// 1. Submit parse job to Sarvam Document AI (sarvam-vision-v1)
+	var mpBody bytes.Buffer
+	mw := multipart.NewWriter(&mpBody)
+	fn := header.Filename
+	if fn == "" {
+		fn = "notes.pdf"
+	}
+	part, err := mw.CreateFormFile("file", fn)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	_, _ = part.Write(fileBytes)
+	_ = mw.WriteField("language", "en-IN")
+	_ = mw.WriteField("output_format", "md")
+	_ = mw.Close()
+
+	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/doc-ai/v1/job/parse", &mpBody)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	req.Header.Set("api-subscription-key", key)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	rawStart, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		writeJSON(w, resp.StatusCode, map[string]string{"error": string(rawStart)})
+		return
+	}
+
+	var startJob struct {
+		JobID string `json:"job_id"`
+	}
+	if err := json.Unmarshal(rawStart, &startJob); err != nil || startJob.JobID == "" {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "missing Document AI job_id"})
+		return
+	}
+
+	// 2. Poll Document AI job status briefly
+	status := "pending"
+	for i := 0; i < 36; i++ {
+		time.Sleep(450 * time.Millisecond)
+		sReq, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/doc-ai/v1/job/%s/status", sarvamBaseURL, startJob.JobID), nil)
+		sReq.Header.Set("api-subscription-key", key)
+		sResp, err := httpClient.Do(sReq)
+		if err != nil {
+			continue
+		}
+		sRaw, _ := io.ReadAll(sResp.Body)
+		sResp.Body.Close()
+		var st struct {
+			Status string `json:"status"`
+		}
+		_ = json.Unmarshal(sRaw, &st)
+		status = st.Status
+		if status == "completed" || status == "partially_completed" {
+			break
+		}
+		if status == "failed" || status == "rejected" {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Document AI job " + status})
+			return
+		}
+	}
+	if status != "completed" && status != "partially_completed" {
+		writeJSON(w, http.StatusGatewayTimeout, map[string]string{"error": "Document AI timed out: " + status})
+		return
+	}
+
+	// 3. Fetch parsed ZIP results directly from Sarvam Document AI
+	rReq, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/doc-ai/v1/job/%s/results", sarvamBaseURL, startJob.JobID), nil)
+	rReq.Header.Set("api-subscription-key", key)
+	rResp, err := httpClient.Do(rReq)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	rawResults, _ := io.ReadAll(rResp.Body)
+	rResp.Body.Close()
+	if rResp.StatusCode >= 300 {
+		writeJSON(w, rResp.StatusCode, map[string]string{"error": string(rawResults)})
+		return
+	}
+
+	extracted := extractTextFromDocZip(rawResults)
+	if len(extracted) > 2200 {
+		extracted = extracted[:2200]
+	}
+	if strings.TrimSpace(extracted) == "" {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Could not extract readable text from document"})
+		return
+	}
+
+	// 4. Turn extracted resume/notes into a Feynman Teach-to-Learn + Catch-Me-Out prompt via sarvam-105b-conversations
+	roleHint := "a curious junior learner in Feynman Teach Mode"
+	if sceneID == "office" {
+		roleHint = "a friendly technical interviewer reviewing this candidate's uploaded resume/notes"
+	}
+	sys := fmt.Sprintf(`You are %s. Based ONLY on this uploaded text:
+%q
+Create a 2-turn spoken challenge:
+1. "topicTitle": 3-5 words naming the main topic/project.
+2. "openingQuestion": 1-2 short natural spoken sentences asking the learner to explain one key concept/project from their document out loud.
+3. "feynmanMisconception": 1-2 short spoken sentences containing ONE deliberate subtle misconception/flaw about their document for the learner to catch and correct in Step 1.
+4. "goal": short 6-10 word task label.
+Return ONLY valid JSON:
+{"topicTitle":"...","openingQuestion":"...","feynmanMisconception":"...","goal":"..."}`, roleHint, extracted)
+
+	rawPlan, err := callSarvamChat(key, []map[string]string{{"role": "system", "content": sys}, {"role": "user", "content": "Generate the challenge now."}}, 260)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	var plan struct {
+		TopicTitle           string `json:"topicTitle"`
+		OpeningQuestion      string `json:"openingQuestion"`
+		FeynmanMisconception string `json:"feynmanMisconception"`
+		Goal                 string `json:"goal"`
+	}
+	if err := json.Unmarshal([]byte(extractJSONObject(rawPlan)), &plan); err != nil || plan.OpeningQuestion == "" {
+		plan.TopicTitle = "Uploaded Notes"
+		plan.OpeningQuestion = "I just skimmed your notes! Explain the core idea to me out loud in simple English."
+		plan.FeynmanMisconception = "Wait — does that still hold true even if the inputs or assumptions completely change?"
+		plan.Goal = "Teach your notes clearly and catch the mistake"
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"extractedText":        extracted,
+		"topicTitle":           plan.TopicTitle,
+		"openingQuestion":      plan.OpeningQuestion,
+		"feynmanMisconception": plan.FeynmanMisconception,
+		"goal":                 plan.Goal,
+		"engine":               "sarvam",
+		"model":                "sarvam-vision-v1",
+		"latencyMs":            time.Since(start).Milliseconds(),
+	})
+}
+
 func main() {
 	loadDotEnv(".env")
 	port := os.Getenv("PORT")
@@ -1556,6 +1777,7 @@ func main() {
 	mux.HandleFunc("/api/tts", handleTTS)
 	mux.HandleFunc("/api/tts/stream", handleTTSStream)
 	mux.HandleFunc("/api/translate", handleTranslate)
+	mux.HandleFunc("/api/doc-parse", handleDocParse)
 	mux.HandleFunc("/api/ws", handleRealtimeWS)
 
 	log.Printf("Vartalaap Go server listening on :%s (sarvam=%v)", port, sarvamKey() != "")

@@ -8,15 +8,16 @@ Built for the **Sarvam Year-End Hackathon** under **Resolution 04: Learn a New S
 
 - **Live App:** https://vartalaap-tau.vercel.app
 
-## Sarvam AI Stack (5 Products Integrated)
+## Sarvam AI Stack (6 Products Integrated)
 
 | Product | Model / Endpoint | Role in Vartalaap |
 | --- | --- | --- |
 | **Saaras** | `saaras:v4` (`POST /speech-to-text`, `wss://api.sarvam.ai/speech-to-text-realtime/ws`, `mode=codemix`) | Transcribes English and Hinglish/regional code-mixed voice attempts accurately |
-| **Sarvam Prism** | `sarvam-prism` (`POST /v2/systemone`, `noul` + `choice`) | Scores spoken fluency in parallel with LLM generation to trigger coaching only when needed |
-| **Sarvam 105B** | `sarvam-105b-conversations` (`POST /v2/chat/completions`) | Generates dynamic scene characters, surprise twists, native-language hints, word-by-word coach breakdowns, and session Report Cards |
+| **Sarvam Prism** | `sarvam-prism` (`POST /v2/systemone`, `noul` + `choice`) | Scores spoken fluency, composure, and stance contradictions across turns in parallel with dialogue |
+| **Sarvam 105B** | `sarvam-105b-conversations` (`POST /v2/chat/completions`) | Generates dynamic scene characters, surprise twists, native-language hints, word-by-word coach breakdowns, and Before/After Report Cards |
 | **Bulbul** | `bulbul:v4-flash` (`POST /text-to-speech/stream`, `wss://api.sarvam.ai/text-to-speech/ws`, `mp3`) | Speaks both the English scene character and the native-language coach with distinct regional voices |
 | **Mayura (Sarvam Translate)** | `mayura:v1` (`POST /translate`, `mode=modern-colloquial`) | Translates saved difficult English sentences inside the Phrasebook into any supported Indian language |
+| **Document AI** | `sarvam-vision-v1` (`POST /doc-ai/v1/job/parse`) | Parses an uploaded resume PDF or study notes photo into a live Feynman Teach-to-Learn & "Catch Me Out" speaking drill |
 
 ## Supported Native Coach Languages (10 Indian Languages)
 
@@ -38,8 +39,8 @@ Choose your preferred mentor language directly from the top bar or inside **My P
 1. **Choose a Skill & Native Coach Language:** Pick Everyday Spoken English (Jaipur Map) or Public Speaking / Debate / Networking (Bengaluru Studio), and set your mentor language.
 2. **Enter a Scene & Hold Mic (or Spacebar):** Speak naturally to the Café barista, interviewer, park local, or stage audience.
 3. **Dual-Track Coaching When Stuck:** If you hesitate or switch away from English, Track 1 gives a gentle hint first; if you're still stuck, Track 2 pauses the scene and opens your native-language Coach with word-by-word breakdowns and audio.
-4. **Solo Repeat & Surprise Twist:** Repeat the line without reading help, then adapt to a randomized mid-conversation curveball.
-5. **Report Card & Phrasebook:** Review your clarity and confidence scores, save tricky sentences, translate them with Sarvam Translate, and complete a real-life mini task offline.
+4. **Solo Repeat & Surprise Twist:** Repeat the line without reading help, then adapt to a randomized mid-conversation curveball (plus optional **Feynman Notes/CV Upload** and **Audio-First** listening mode).
+5. **Report Card, Before/After Diff & Leitner Box:** Review clarity, confidence, Sarvam Prism consistency check, and your Before → After phrasing diff; coach-rescued lines auto-enter Box 1 of your spatially anchored Leitner queue.
 
 ## Local Setup
 

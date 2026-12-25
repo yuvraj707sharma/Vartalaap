@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Coffee,
   Eye,
+  FileUp,
   Headphones,
   HelpCircle,
   Lightbulb,
@@ -61,7 +62,14 @@ export default function ConversationScene({
   const [audioFirst, setAudioFirst] = useState(false);
   const [revealedMsgs, setRevealedMsgs] = useState({});
   const [handsFree, setHandsFree] = useState(false);
+  const [docContext, setDocContext] = useState('');
+  const [activeGoal, setActiveGoal] = useState(location.goal);
+  const [activeTwist, setActiveTwist] = useState(location.twistPrompt);
+  const [docTopic, setDocTopic] = useState('');
+  const [isParsingDoc, setIsParsingDoc] = useState(false);
   const [statusNote, setStatusNote] = useState('Hold Mic (or Space) to speak');
+
+  const docInputRef = useRef(null);
 
   const mediaRecorderRef = useRef(null);
   const chunksRef = useRef([]);
@@ -282,10 +290,11 @@ export default function ConversationScene({
             step,
             helpLevel: overrideHelpLevel,
             mustRepeatSolo,
-            twistPrompt: location.twistPrompt,
+            twistPrompt: activeTwist,
             sessionSeed: location.sessionSeed,
             includeAudio: true,
             coachLang,
+            documentContext: docContext,
           }),
         });
         const data = await res.json();
@@ -297,13 +306,14 @@ export default function ConversationScene({
       }
     },
     [
+      activeTwist,
       applyTurnResponse,
       coachLang,
+      docContext,
       helpLevel,
       isThinking,
       location.id,
       location.sessionSeed,
-      location.twistPrompt,
       messages,
       mustRepeatSolo,
       step,
@@ -334,10 +344,11 @@ export default function ConversationScene({
             step,
             helpLevel,
             mustRepeatSolo,
-            twistPrompt: location.twistPrompt,
+            twistPrompt: activeTwist,
             sessionSeed: location.sessionSeed,
             includeAudio: true,
             coachLang,
+            documentContext: docContext,
           })
         );
 
@@ -358,13 +369,14 @@ export default function ConversationScene({
       }
     },
     [
+      activeTwist,
       applyTurnResponse,
       coachLang,
+      docContext,
       helpLevel,
       isThinking,
       location.id,
       location.sessionSeed,
-      location.twistPrompt,
       messages,
       mustRepeatSolo,
       step,
@@ -531,9 +543,10 @@ export default function ConversationScene({
         step,
         helpLevel,
         mustRepeatSolo,
-        twistPrompt: location.twistPrompt,
+        twistPrompt: activeTwist,
         sessionSeed: location.sessionSeed,
         coachLang,
+        documentContext: docContext,
       });
       if (sent) {
         setIsThinking(true);
@@ -550,12 +563,13 @@ export default function ConversationScene({
       // Ignore
     }
   }, [
+    activeTwist,
     coachLang,
+    docContext,
     helpLevel,
     isRecording,
     location.id,
     location.sessionSeed,
-    location.twistPrompt,
     messages,
     mustRepeatSolo,
     step,
@@ -602,6 +616,54 @@ export default function ConversationScene({
     setStatusNote('Now say it again without help! Hold Mic or Space.');
   };
 
+  const handleUploadDoc = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || isParsingDoc || isThinking || completed) return;
+
+    unlockVoiceAudio();
+    setIsParsingDoc(true);
+    setStatusNote('Reading your document with Sarvam Vision (Document AI)...');
+
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('sceneId', location.id);
+      const res = await fetch(`${API_BASE}/api/doc-parse`, {
+        method: 'POST',
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok || data?.error || !data?.openingQuestion) {
+        setStatusNote(data?.error || 'Could not parse document — try a clearer PDF or image.');
+        return;
+      }
+
+      setDocContext(data.extractedText || '');
+      setDocTopic(data.topicTitle || 'Feynman Notes');
+      setActiveGoal(data.goal || 'Teach your uploaded notes & catch the mistake');
+      setActiveTwist(
+        data.feynmanMisconception ||
+          'Wait — does that still work if all assumptions change?'
+      );
+      setStep(0);
+      setHelpLevel(0);
+      setHintText('');
+      setTutorPopup(null);
+      setMessages([{ role: 'npc', text: data.openingQuestion, isSurprise: false }]);
+      setStatusNote(`Feynman Teach Mode (${data.topicTitle}) — explain out loud!`);
+      speakLine(data.openingQuestion, 'npc', 'en-IN');
+    } catch {
+      setStatusNote('Document upload failed — check connection and retry.');
+    } finally {
+      setIsParsingDoc(false);
+    }
+  };
+
+  const supportsDocUpload = ['office', 'public_speaking', 'debate', 'networking'].includes(
+    location.id
+  );
+
   const isPhraseSaved = (english) => savedPhrases.some((p) => p.english === english);
 
   const stanceMeta =
@@ -638,9 +700,9 @@ export default function ConversationScene({
           <div className="scene-header__title">
             <span className="scene-badge" style={{ '--accent': location.accent }}>
               <Icon size={14} />
-              {location.title}
+              {docTopic ? `${location.title} · ${docTopic}` : location.title}
             </span>
-            <small>Task: {location.goal}</small>
+            <small>Task: {activeGoal}</small>
           </div>
 
           <div className="reward-chip">
@@ -692,6 +754,33 @@ export default function ConversationScene({
               </div>
               {!completed && (
                 <div className="diorama-overlay-actions">
+                  {supportsDocUpload && (
+                    <>
+                      <input
+                        ref={docInputRef}
+                        type="file"
+                        accept=".pdf,image/*"
+                        className="sr-only-input"
+                        onChange={handleUploadDoc}
+                      />
+                      <button
+                        type="button"
+                        className={`doc-upload-btn ${docTopic ? 'is-loaded' : ''}`}
+                        onClick={() => docInputRef.current?.click()}
+                        disabled={isParsingDoc || isThinking}
+                        title="Upload your Resume PDF or Notes photo (Sarvam Document AI) for Feynman Teach Mode"
+                      >
+                        <FileUp size={13} />
+                        <span>
+                          {isParsingDoc
+                            ? 'Parsing...'
+                            : docTopic
+                              ? 'Notes Loaded'
+                              : 'Upload Notes / CV'}
+                        </span>
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     className={`audio-first-btn ${audioFirst ? 'is-active' : ''}`}
