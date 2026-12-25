@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -302,9 +304,12 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	key := sarvamKey()
+	wsSpent, wsResetAt, wsIP := snapshotUserBudget(r)
 	emit(map[string]any{
 		"type":             "ready",
 		"sarvamConfigured": key != "",
+		"spentPaise":       wsSpent,
+		"limitPaise":       userBudgetLimitPaise(),
 	})
 
 	for {
@@ -351,6 +356,16 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 			sttMu.Unlock()
 
 			if key != "" {
+				if ok, spent := wsCanSpendPaise(wsIP, wsSpent, 10); !ok {
+					limit := userBudgetLimitPaise()
+					emit(map[string]any{
+						"type":       "quota_exceeded",
+						"error":      fmt.Sprintf("Free ₹%.2f demo limit reached for this session so credits stay safe for the live demo.", float64(limit)/100.0),
+						"spentInr":   math.Round(float64(spent)) / 100.0,
+						"limitInr":   math.Round(float64(limit)) / 100.0,
+					})
+					continue
+				}
 				sess, err := openSarvamSTTSession(key, "en-IN")
 				if err != nil {
 					log.Printf("Failed to open Sarvam STT WS: %v", err)
@@ -404,6 +419,17 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 					"transcript": transcript,
 				})
 
+				if ok, spent := wsCanSpendPaise(wsIP, wsSpent, calcSTTCostPaise(bytesSent)+calcTurnBaseCostPaise(reqData)+22); !ok {
+					limit := userBudgetLimitPaise()
+					emit(map[string]any{
+						"type":     "quota_exceeded",
+						"error":    fmt.Sprintf("Free ₹%.2f demo limit reached for this session so credits stay safe for the live demo.", float64(limit)/100.0),
+						"spentInr": math.Round(float64(spent)) / 100.0,
+						"limitInr": math.Round(float64(limit)) / 100.0,
+					})
+					return
+				}
+
 				// Pre-dial TTS WS concurrently while Prism + 105B run so audio starts immediately after text.
 				ttsConnCh := make(chan *websocket.Conn, 1)
 				if key != "" {
@@ -420,9 +446,14 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 				}
 
 				var out TurnResponse
+				wsCost := 0
+				if bytesSent >= 3200 {
+					wsCost += calcSTTCostPaise(bytesSent)
+				}
 				if key != "" {
 					if res, err := callSarvamTurn(key, reqData); err == nil {
 						out = *res
+						wsCost += calcTurnBaseCostPaise(reqData)
 					} else {
 						log.Printf("WS Sarvam turn fallback (%v)", err)
 						out = localFallbackTurn(reqData)
@@ -456,9 +487,17 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 						spokenText, role, lang = out.TutorHindi, "tutor", spec.TTSCode
 					}
 					if spokenText != "" {
-						_ = streamSarvamTTSWS(ctx, key, spokenText, role, lang, reqData.SceneID, reqData.CoachLang, preDialed, emit)
+						if streamSarvamTTSWS(ctx, key, spokenText, role, lang, reqData.SceneID, reqData.CoachLang, preDialed, emit) {
+							wsCost += calcTTSCostPaise(spokenText)
+						}
+						if wsCost > 0 {
+							wsSpent = wsDebitPaise(wsIP, wsSpent, wsResetAt, wsCost)
+						}
 						return
 					}
+				}
+				if wsCost > 0 {
+					wsSpent = wsDebitPaise(wsIP, wsSpent, wsResetAt, wsCost)
 				}
 				if preDialed != nil {
 					_ = preDialed.Close()

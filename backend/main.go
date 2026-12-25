@@ -221,7 +221,14 @@ func loadDotEnv(path string) {
 
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Vary", "Origin")
+		} else {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		if r.Method == http.MethodOptions {
@@ -246,6 +253,7 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":           "ok",
 		"sarvamConfigured": sarvamKey() != "",
+		"userBudgetInr":    float64(userBudgetLimitPaise()) / 100.0,
 	})
 }
 
@@ -347,6 +355,11 @@ func handleSTT(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	estCost := calcSTTCostPaise(len(audioBytes))
+	if !checkSarvamBudget(w, r, estCost) {
+		return
+	}
+
 	transcript, langCode, err := transcribeSarvamAudio(key, audioBytes, header.Filename, header.Header.Get("Content-Type"))
 	if err != nil {
 		log.Printf("Sarvam STT failed: %v", err)
@@ -354,6 +367,7 @@ func handleSTT(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	debitSarvamBudget(w, r, estCost)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"transcript":   transcript,
 		"languageCode": langCode,
@@ -1219,12 +1233,14 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 	}
 }
 
-func processTurnWithOptionalAudio(key string, reqData TurnRequest) TurnResponse {
+func processTurnWithOptionalAudio(key string, reqData TurnRequest) (TurnResponse, int) {
 	start := time.Now()
 	var out TurnResponse
+	costPaise := 0
 	if key != "" {
 		if res, err := callSarvamTurn(key, reqData); err == nil {
 			out = *res
+			costPaise += calcTurnBaseCostPaise(reqData)
 		} else {
 			log.Printf("Sarvam turn fallback (%v)", err)
 			out = localFallbackTurn(reqData)
@@ -1235,10 +1251,10 @@ func processTurnWithOptionalAudio(key string, reqData TurnRequest) TurnResponse 
 	out.Transcript = reqData.UserText
 
 	if reqData.IncludeAudio && key != "" {
-		attachTurnSpeech(key, reqData.SceneID, reqData.CoachLang, &out)
+		costPaise += attachTurnSpeech(key, reqData.SceneID, reqData.CoachLang, &out)
 	}
 	out.LatencyMs = time.Since(start).Milliseconds()
-	return out
+	return out, costPaise
 }
 
 func handleTurn(w http.ResponseWriter, r *http.Request) {
@@ -1253,7 +1269,19 @@ func handleTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, processTurnWithOptionalAudio(sarvamKey(), reqData))
+	estCost := calcTurnBaseCostPaise(reqData)
+	if reqData.IncludeAudio {
+		estCost += 24
+	}
+	if !checkSarvamBudget(w, r, estCost) {
+		return
+	}
+
+	out, costPaise := processTurnWithOptionalAudio(sarvamKey(), reqData)
+	if costPaise > 0 {
+		debitSarvamBudget(w, r, costPaise)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func handleVoiceTurn(w http.ResponseWriter, r *http.Request) {
@@ -1276,24 +1304,47 @@ func handleVoiceTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	reqData.IncludeAudio = true
 
-	key := sarvamKey()
-	transcript := strings.TrimSpace(reqData.FallbackTranscript)
+	var audioBytes []byte
+	var headerFilename, headerCT string
 	if file, header, err := r.FormFile("file"); err == nil {
 		defer file.Close()
-		audioBytes, readErr := io.ReadAll(file)
-		if readErr == nil && len(audioBytes) > 400 && key != "" {
-			if sttText, _, sttErr := transcribeSarvamAudio(key, audioBytes, header.Filename, header.Header.Get("Content-Type")); sttErr == nil && sttText != "" {
+		if b, readErr := io.ReadAll(file); readErr == nil {
+			audioBytes = b
+			headerFilename = header.Filename
+			headerCT = header.Header.Get("Content-Type")
+		}
+	}
+
+	estCost := calcTurnBaseCostPaise(reqData) + 24
+	if len(audioBytes) > 400 {
+		estCost += calcSTTCostPaise(len(audioBytes))
+	}
+	if !checkSarvamBudget(w, r, estCost) {
+		return
+	}
+
+	key := sarvamKey()
+	sttCost := 0
+	transcript := strings.TrimSpace(reqData.FallbackTranscript)
+	if len(audioBytes) > 400 && key != "" {
+		if sttText, _, sttErr := transcribeSarvamAudio(key, audioBytes, headerFilename, headerCT); sttErr == nil {
+			sttCost = calcSTTCostPaise(len(audioBytes))
+			if sttText != "" {
 				transcript = sttText
-			} else if sttErr != nil {
-				log.Printf("Voice-turn STT fallback to client transcript: %v", sttErr)
 			}
+		} else {
+			log.Printf("Voice-turn STT fallback to client transcript: %v", sttErr)
 		}
 	}
 	if strings.TrimSpace(reqData.UserText) == "" {
 		reqData.UserText = transcript
 	}
 
-	writeJSON(w, http.StatusOK, processTurnWithOptionalAudio(key, reqData))
+	out, turnCost := processTurnWithOptionalAudio(key, reqData)
+	if totalCost := sttCost + turnCost; totalCost > 0 {
+		debitSarvamBudget(w, r, totalCost)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func pickTTSSpeaker(role, sceneID, coachLang string) (speaker string, lang string, pace float64) {
@@ -1317,11 +1368,19 @@ func pickTTSSpeaker(role, sceneID, coachLang string) (speaker string, lang strin
 	}
 }
 
-func synthesizeSarvamSpeechStream(key, text, role, languageCode, sceneID, coachLang string) ([]byte, string, string, error) {
+func synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneID, coachLang string) ([]byte, string, string, bool, error) {
 	speaker, defaultLang, pace := pickTTSSpeaker(role, sceneID, coachLang)
 	lang := languageCode
 	if lang == "" {
 		lang = defaultLang
+	}
+
+	trimmed := strings.TrimSpace(text)
+	cacheKey := speaker + "|" + lang + "|" + trimmed
+	if len([]rune(trimmed)) <= 180 {
+		if cached, ok := getCachedTTS(cacheKey); ok {
+			return cached.audio, cached.speaker, cached.lang, true, nil
+		}
 	}
 
 	body, _ := json.Marshal(map[string]any{
@@ -1336,36 +1395,44 @@ func synthesizeSarvamSpeechStream(key, text, role, languageCode, sceneID, coachL
 
 	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/text-to-speech/stream", bytes.NewReader(body))
 	if err != nil {
-		return nil, speaker, lang, fmt.Errorf("request_error: %w", err)
+		return nil, speaker, lang, false, fmt.Errorf("request_error: %w", err)
 	}
 	req.Header.Set("api-subscription-key", key)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, speaker, lang, fmt.Errorf("http_error: %w", err)
+		return nil, speaker, lang, false, fmt.Errorf("http_error: %w", err)
 	}
 	defer resp.Body.Close()
 
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return nil, speaker, lang, fmt.Errorf("sarvam_http_%d: %s", resp.StatusCode, string(raw))
+		return nil, speaker, lang, false, fmt.Errorf("sarvam_http_%d: %s", resp.StatusCode, string(raw))
 	}
 	if len(raw) == 0 {
-		return nil, speaker, lang, fmt.Errorf("empty_audio")
+		return nil, speaker, lang, false, fmt.Errorf("empty_audio")
 	}
-	return raw, speaker, lang, nil
+	if len([]rune(trimmed)) <= 180 {
+		putCachedTTS(cacheKey, ttsCacheEntry{audio: raw, speaker: speaker, lang: lang})
+	}
+	return raw, speaker, lang, false, nil
 }
 
-func synthesizeSarvamSpeech(key, text, role, languageCode, sceneID, coachLang string) (audioB64, speaker, lang string, err error) {
-	raw, speaker, lang, err := synthesizeSarvamSpeechStream(key, text, role, languageCode, sceneID, coachLang)
+func synthesizeSarvamSpeechStream(key, text, role, languageCode, sceneID, coachLang string) ([]byte, string, string, error) {
+	raw, speaker, lang, _, err := synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneID, coachLang)
+	return raw, speaker, lang, err
+}
+
+func synthesizeSarvamSpeech(key, text, role, languageCode, sceneID, coachLang string) (audioB64, speaker, lang string, cached bool, err error) {
+	raw, speaker, lang, cached, err := synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneID, coachLang)
 	if err != nil {
-		return "", speaker, lang, err
+		return "", speaker, lang, false, err
 	}
-	return base64.StdEncoding.EncodeToString(raw), speaker, lang, nil
+	return base64.StdEncoding.EncodeToString(raw), speaker, lang, cached, nil
 }
 
-func attachTurnSpeech(key, sceneID, coachLang string, out *TurnResponse) {
+func attachTurnSpeech(key, sceneID, coachLang string, out *TurnResponse) int {
 	var text, role, lang string
 	switch out.Mode {
 	case "npc":
@@ -1374,21 +1441,25 @@ func attachTurnSpeech(key, sceneID, coachLang string, out *TurnResponse) {
 		spec := resolveCoachLanguage(coachLang)
 		text, role, lang = out.TutorHindi, "tutor", spec.TTSCode
 	default:
-		return
+		return 0
 	}
 	if strings.TrimSpace(text) == "" {
-		return
+		return 0
 	}
-	audioB64, speaker, _, err := synthesizeSarvamSpeech(key, text, role, lang, sceneID, coachLang)
+	audioB64, speaker, _, cached, err := synthesizeSarvamSpeech(key, text, role, lang, sceneID, coachLang)
 	if err != nil {
 		log.Printf("Inline turn TTS skipped (speaker=%s): %v", speaker, err)
-		return
+		return 0
 	}
 	out.AudioBase64 = audioB64
 	out.AudioFormat = "mp3"
 	out.AudioMimeType = "audio/mpeg"
 	out.AudioSpeaker = speaker
 	out.AudioModel = "bulbul:v4-flash"
+	if cached {
+		return 0
+	}
+	return calcTTSCostPaise(text)
 }
 
 func handleTTS(w http.ResponseWriter, r *http.Request) {
@@ -1414,11 +1485,26 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 	if coachLang == "" && reqData.Role == "tutor" {
 		coachLang = reqData.LanguageCode
 	}
-	audioB64, speaker, _, err := synthesizeSarvamSpeech(key, reqData.Text, reqData.Role, reqData.LanguageCode, reqData.SceneID, coachLang)
+	speaker, defaultLang, _ := pickTTSSpeaker(reqData.Role, reqData.SceneID, coachLang)
+	lang := reqData.LanguageCode
+	if lang == "" {
+		lang = defaultLang
+	}
+	cacheKey := speaker + "|" + lang + "|" + strings.TrimSpace(reqData.Text)
+	if _, hit := getCachedTTS(cacheKey); !hit {
+		if !checkSarvamBudget(w, r, calcTTSCostPaise(reqData.Text)) {
+			return
+		}
+	}
+
+	audioB64, speaker, _, cached, err := synthesizeSarvamSpeech(key, reqData.Text, reqData.Role, reqData.LanguageCode, reqData.SceneID, coachLang)
 	if err != nil {
 		log.Printf("Sarvam TTS fallback (speaker=%s): %v", speaker, err)
 		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": err.Error()})
 		return
+	}
+	if !cached {
+		debitSarvamBudget(w, r, calcTTSCostPaise(reqData.Text))
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1459,6 +1545,11 @@ func handleTTSStream(w http.ResponseWriter, r *http.Request) {
 		lang = defaultLang
 	}
 
+	estCost := calcTTSCostPaise(reqData.Text)
+	if !checkSarvamBudget(w, r, estCost) {
+		return
+	}
+
 	body, _ := json.Marshal(map[string]any{
 		"text":               reqData.Text,
 		"language_code":      lang,
@@ -1490,6 +1581,7 @@ func handleTTSStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	debitSarvamBudget(w, r, estCost)
 	w.Header().Set("Content-Type", "audio/mpeg")
 	w.Header().Set("X-Sarvam-Speaker", speaker)
 	w.Header().Set("Cache-Control", "no-store")
@@ -1542,6 +1634,11 @@ func handleTranslate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	estCost := calcTranslateCostPaise(reqData.Text)
+	if !checkSarvamBudget(w, r, estCost) {
+		return
+	}
+
 	body, _ := json.Marshal(map[string]any{
 		"input":                reqData.Text,
 		"source_language_code": source,
@@ -1579,6 +1676,7 @@ func handleTranslate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	debitSarvamBudget(w, r, estCost)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"translatedText":     parsed.TranslatedText,
 		"targetLanguageCode": target.TTSCode,
@@ -1647,6 +1745,11 @@ func handleDocParse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	const docParseCostPaise = 105 // ₹1.05 per Document AI parse + Feynman plan generation
+	if !checkSarvamBudget(w, r, docParseCostPaise) {
+		return
+	}
+
 	sceneID := strings.TrimSpace(r.FormValue("sceneId"))
 	start := time.Now()
 
@@ -1694,6 +1797,7 @@ func handleDocParse(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "missing Document AI job_id"})
 		return
 	}
+	debitSarvamBudget(w, r, docParseCostPaise)
 
 	// 2. Poll Document AI job status briefly
 	status := "pending"
@@ -1822,6 +1926,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", handleHealth)
+	mux.HandleFunc("/api/usage", handleUsage)
 	mux.HandleFunc("/api/stt", handleSTT)
 	mux.HandleFunc("/api/turn", handleTurn)
 	mux.HandleFunc("/api/voice-turn", handleVoiceTurn)

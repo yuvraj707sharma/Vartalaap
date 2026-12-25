@@ -59,6 +59,13 @@ export default function SavedPhrasesModal({
         }),
       });
       const data = await res.json();
+      if (res.status === 429 || data?.code === 'quota_exceeded') {
+        setTranslations((prev) => ({
+          ...prev,
+          [cacheKey]: '₹5.00 free demo quota reached',
+        }));
+        return;
+      }
       if (data?.translatedText) {
         setTranslations((prev) => ({ ...prev, [cacheKey]: data.translatedText }));
       }

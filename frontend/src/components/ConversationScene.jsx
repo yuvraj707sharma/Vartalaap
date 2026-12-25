@@ -243,6 +243,12 @@ export default function ConversationScene({
       streamPlayerRef.current?.finish();
       streamPlayerRef.current = null;
     },
+    onQuotaExceeded: (msg) => {
+      setIsThinking(false);
+      setIsRecording(false);
+      streamPlayerRef.current = null;
+      setStatusNote(msg?.error || 'Free ₹5.00 demo limit reached for this session.');
+    },
   };
 
   useEffect(() => {
@@ -253,6 +259,7 @@ export default function ConversationScene({
       onAudioStart: () => {},
       onAudioChunk: (c) => wsCallbacksRef.current.onAudioChunk?.(c),
       onAudioDone: () => wsCallbacksRef.current.onAudioDone?.(),
+      onQuotaExceeded: (m) => wsCallbacksRef.current.onQuotaExceeded?.(m),
     });
     client.connect();
     rtClientRef.current = client;
@@ -299,6 +306,10 @@ export default function ConversationScene({
           }),
         });
         const data = await res.json();
+        if (res.status === 429 || data?.code === 'quota_exceeded') {
+          setStatusNote(data?.error || 'Free ₹5.00 demo limit reached for this session.');
+          return;
+        }
         applyTurnResponse(data);
       } catch {
         setStatusNote('Connection issue — please try speaking again.');
@@ -360,6 +371,10 @@ export default function ConversationScene({
           body: form,
         });
         const data = await res.json();
+        if (res.status === 429 || data?.code === 'quota_exceeded') {
+          setStatusNote(data?.error || 'Free ₹5.00 demo limit reached for this session.');
+          return;
+        }
         const finalTranscript = (data.transcript || fallbackTranscript || '').trim();
         if (finalTranscript) {
           setMessages((prev) => [...prev, { role: 'user', text: finalTranscript }]);

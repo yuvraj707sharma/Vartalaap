@@ -91,6 +91,8 @@ export class RealtimeVoiceClient {
             this.handlers.onAudioChunk?.(msg.audio);
           } else if (msg.type === 'audio_done') {
             this.handlers.onAudioDone?.(msg);
+          } else if (msg.type === 'quota_exceeded') {
+            this.handlers.onQuotaExceeded?.(msg);
           }
         } catch {
           // Ignore malformed control frames
