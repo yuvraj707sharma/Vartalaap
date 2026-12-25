@@ -68,6 +68,7 @@ export const JAIPUR_LOCATIONS = [
       'Sure thing! By the way, our card machine is down right now — will UPI or cash be okay with you?',
     ],
     goal: 'Order a cold coffee with less sugar',
+    memoryAnchor: 'Espresso Counter',
     sceneSvg: '/scenes/cafe-scene.svg',
     aspectRatio: '16 / 9',
     accent: '#d97706',
@@ -88,6 +89,7 @@ export const JAIPUR_LOCATIONS = [
       'Nice introduction! Suppose you only had 48 hours to fix or improve one thing in it — what would you pick?',
     ],
     goal: 'Introduce yourself and explain your project',
+    memoryAnchor: 'Interview Whiteboard',
     sceneSvg: '/scenes/office-scene.svg',
     aspectRatio: '16 / 9',
     accent: '#2563eb',
@@ -108,6 +110,7 @@ export const JAIPUR_LOCATIONS = [
       'Sure, walk past the fountain! Wait — do you want the faster shortcut through the market or the quiet main road?',
     ],
     goal: 'Ask for directions to the nearest Metro Station',
+    memoryAnchor: 'Central Fountain',
     sceneSvg: '/scenes/park-scene.svg',
     aspectRatio: '4 / 3',
     accent: '#16a34a',
@@ -131,6 +134,7 @@ export const STUDIO_LOCATIONS = [
       'Strong hook! Wait — what if a learner is shy in a noisy hostel room? How does your idea help them?',
     ],
     goal: 'Pitch an idea clearly and handle a live audience question',
+    memoryAnchor: 'Stage Podium',
     accent: '#7c3aed',
   },
   {
@@ -148,6 +152,7 @@ export const STUDIO_LOCATIONS = [
       'Fair argument — yet can any screen ever replace the pressure of looking a real person in the eye?',
     ],
     goal: 'State your argument clearly and counter a sharp rebuttal',
+    memoryAnchor: 'Debate Lectern',
     accent: '#dc2626',
   },
   {
@@ -165,6 +170,7 @@ export const STUDIO_LOCATIONS = [
       'That sounds awesome! My next talk starts in two minutes — give me the 15-second version of what you want to learn next!',
     ],
     goal: 'Introduce yourself naturally and keep a 2-way chat going',
+    memoryAnchor: 'Coffee Table',
     accent: '#0284c7',
   },
 ];

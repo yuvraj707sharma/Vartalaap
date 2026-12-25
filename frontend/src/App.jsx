@@ -126,13 +126,56 @@ export default function App() {
   const handleSavePhrase = useCallback((phrase) => {
     setProfile((prev) => {
       const exists = prev.savedPhrases.some((p) => p.english === phrase.english);
+      if (exists) {
+        return {
+          ...prev,
+          savedPhrases: prev.savedPhrases.filter((p) => p.english !== phrase.english),
+        };
+      }
+      const card = {
+        ...phrase,
+        box: phrase.box || 1,
+        nextReviewAt: phrase.nextReviewAt || Date.now(),
+      };
       return {
         ...prev,
-        savedPhrases: exists
-          ? prev.savedPhrases.filter((p) => p.english !== phrase.english)
-          : [phrase, ...prev.savedPhrases],
+        savedPhrases: [card, ...prev.savedPhrases],
       };
     });
+  }, []);
+
+  const handleAutoCapturePhrase = useCallback((phrase) => {
+    if (!phrase?.english) return;
+    setProfile((prev) => {
+      const rest = prev.savedPhrases.filter((p) => p.english !== phrase.english);
+      const card = {
+        ...phrase,
+        box: 1,
+        nextReviewAt: Date.now(),
+      };
+      return {
+        ...prev,
+        savedPhrases: [card, ...rest],
+      };
+    });
+  }, []);
+
+  const handleReviewLeitnerCard = useCallback((english, remembered) => {
+    const dayMs = 24 * 60 * 60 * 1000;
+    const intervals = [0, 1, 2, 4, 8];
+    setProfile((prev) => ({
+      ...prev,
+      savedPhrases: prev.savedPhrases.map((p) => {
+        if (p.english !== english) return p;
+        const nextBox = remembered ? Math.min(4, (p.box || 1) + 1) : 1;
+        const delayDays = remembered ? intervals[nextBox] : 0;
+        return {
+          ...p,
+          box: nextBox,
+          nextReviewAt: Date.now() + delayDays * dayMs,
+        };
+      }),
+    }));
   }, []);
 
   const handleRemovePhrase = useCallback((english) => {
@@ -215,10 +258,17 @@ export default function App() {
           type="button"
           className="hud-pill hud-pill--btn"
           onClick={() => setShowSavedModal(true)}
-          title="Saved Difficult Sentences"
+          title="Stuck-First Leitner Box & Phrasebook"
         >
           <Bookmark size={14} />
-          <span>{profile.savedPhrases.length}</span>
+          <span>
+            {(() => {
+              const due = profile.savedPhrases.filter(
+                (p) => (p.nextReviewAt || 0) <= Date.now()
+              ).length;
+              return due > 0 ? `${due} due` : profile.savedPhrases.length;
+            })()}
+          </span>
         </button>
 
         <div className="hud-pill hud-pill--score" title="Your speaking practice points">
@@ -260,6 +310,7 @@ export default function App() {
         <SavedPhrasesModal
           phrases={profile.savedPhrases}
           coachLang={coachLang}
+          onReviewCard={handleReviewLeitnerCard}
           onRemove={handleRemovePhrase}
           onClose={() => setShowSavedModal(false)}
         />
@@ -271,6 +322,7 @@ export default function App() {
           coachLang={coachLang}
           savedPhrases={profile.savedPhrases}
           onSavePhrase={handleSavePhrase}
+          onAutoCapturePhrase={handleAutoCapturePhrase}
           onBack={handleBackToMap}
           onComplete={handleCompleteLocation}
         />

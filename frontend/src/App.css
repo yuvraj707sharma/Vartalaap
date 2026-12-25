@@ -2291,6 +2291,178 @@
   color: #15803d;
 }
 
+/* --- Leitner Box, Spatial Anchors & Active Listening --- */
+.diorama-overlay-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.audio-first-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(38, 34, 30, 0.16);
+  background: rgba(255, 253, 248, 0.92);
+  color: #44403c;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.audio-first-btn.is-active {
+  background: #eef2ff;
+  border-color: #4f46e5;
+  color: #3730a3;
+}
+
+.reveal-listening-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(79, 70, 229, 0.4);
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.leitner-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.leitner-tab {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(38, 34, 30, 0.14);
+  background: #fff;
+  color: #575049;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.leitner-tab.is-active {
+  background: #26221e;
+  border-color: #26221e;
+  color: #fff;
+}
+
+.saved-item--leitner {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.saved-item__meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.leitner-box-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.leitner-box-pill.box-2 {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.leitner-box-pill.box-3 {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.leitner-box-pill.box-4 {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.anchor-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(38, 34, 30, 0.07);
+  color: #44403c;
+}
+
+.saved-item__main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.recall-mask-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(217, 119, 6, 0.45);
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.leitner-review-row {
+  display: flex;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(38, 34, 30, 0.08);
+}
+
+.leitner-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.leitner-btn--pass {
+  background: #dcfce7;
+  border-color: rgba(22, 163, 74, 0.25);
+  color: #15803d;
+}
+
+.leitner-btn--reset {
+  background: #fff;
+  border-color: rgba(38, 34, 30, 0.14);
+  color: #575049;
+}
+
 @media (max-width: 720px) {
   .skill-grid,
   .studio-cards {

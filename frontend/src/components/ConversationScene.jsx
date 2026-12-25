@@ -6,6 +6,8 @@ import {
   Check,
   CheckCircle2,
   Coffee,
+  Eye,
+  Headphones,
   HelpCircle,
   Lightbulb,
   MessageSquare,
@@ -36,6 +38,7 @@ export default function ConversationScene({
   coachLang = 'hi-IN',
   savedPhrases,
   onSavePhrase,
+  onAutoCapturePhrase,
   onBack,
   onComplete,
 }) {
@@ -53,6 +56,8 @@ export default function ConversationScene({
   const [isRecording, setIsRecording] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
   const [isSpeakingNpc, setIsSpeakingNpc] = useState(false);
+  const [audioFirst, setAudioFirst] = useState(false);
+  const [revealedMsgs, setRevealedMsgs] = useState({});
   const [handsFree, setHandsFree] = useState(false);
   const [statusNote, setStatusNote] = useState('Hold Mic (or Space) to speak');
 
@@ -140,6 +145,14 @@ export default function ConversationScene({
           wordByWord: data.wordByWord || [],
         });
         setStatusNote(`${coachSpec.name} Coach is helping — listen, then say it again without help!`);
+        if (data.suggestedEnglish && onAutoCapturePhrase) {
+          onAutoCapturePhrase({
+            english: data.suggestedEnglish,
+            hindi: data.tutorHindi || `${coachSpec.name} Coach rescue`,
+            sceneTitle: location.title,
+            memoryAnchor: location.memoryAnchor || '',
+          });
+        }
         if (!skipAudio && data.tutorHindi) {
           playServerOrFetchVoice(data.tutorHindi, 'tutor', coachLang, data);
         }
@@ -644,10 +657,21 @@ export default function ConversationScene({
                 </span>
               </div>
               {!completed && (
-                <button type="button" className="tutor-trigger-btn" onClick={handleNeedHintOrCoach}>
-                  <HelpCircle size={14} />
-                  <span>{helpLevel === 0 ? 'Stuck? Get Hint' : `Ask ${coachSpec.name} Coach`}</span>
-                </button>
+                <div className="diorama-overlay-actions">
+                  <button
+                    type="button"
+                    className={`audio-first-btn ${audioFirst ? 'is-active' : ''}`}
+                    onClick={() => setAudioFirst((prev) => !prev)}
+                    title="Active Listening: hide NPC text until revealed"
+                  >
+                    <Headphones size={13} />
+                    <span>{audioFirst ? 'Listening: ON' : 'Audio-First'}</span>
+                  </button>
+                  <button type="button" className="tutor-trigger-btn" onClick={handleNeedHintOrCoach}>
+                    <HelpCircle size={14} />
+                    <span>{helpLevel === 0 ? 'Stuck? Get Hint' : `Ask ${coachSpec.name} Coach`}</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -683,7 +707,17 @@ export default function ConversationScene({
                           </button>
                         )}
                       </div>
-                      <p>{m.text}</p>
+                      {m.role === 'npc' && audioFirst && !revealedMsgs[idx] ? (
+                        <button
+                          type="button"
+                          className="reveal-listening-btn"
+                          onClick={() => setRevealedMsgs((prev) => ({ ...prev, [idx]: true }))}
+                        >
+                          <Eye size={13} /> Listen carefully and reply — or tap to reveal text
+                        </button>
+                      ) : (
+                        <p>{m.text}</p>
+                      )}
                     </div>
                   ))}
                   <div ref={messagesEndRef} />
@@ -866,7 +900,13 @@ export default function ConversationScene({
                               <button
                                 type="button"
                                 className={`save-sentence-btn ${saved ? 'is-saved' : ''}`}
-                                onClick={() => onSavePhrase(s)}
+                                onClick={() =>
+                                  onSavePhrase({
+                                    ...s,
+                                    sceneTitle: location.title,
+                                    memoryAnchor: location.memoryAnchor || '',
+                                  })
+                                }
                               >
                                 {saved ? <Check size={13} /> : <Bookmark size={13} />}
                                 <span>{saved ? 'Saved' : 'Save'}</span>
