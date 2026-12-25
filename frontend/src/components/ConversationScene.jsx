@@ -52,6 +52,8 @@ export default function ConversationScene({
   const [hintText, setHintText] = useState('');
   const [tutorPopup, setTutorPopup] = useState(null);
   const [reportCard, setReportCard] = useState(null);
+  const [composure, setComposure] = useState(78);
+  const [stanceSignal, setStanceSignal] = useState('composed');
   const [completed, setCompleted] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
@@ -131,6 +133,13 @@ export default function ConversationScene({
 
   const applyTurnResponse = useCallback(
     (data, { skipAudio = false } = {}) => {
+      if (typeof data.composureScore === 'number' && data.composureScore > 0) {
+        setComposure(data.composureScore);
+      }
+      if (data.stanceSignal) {
+        setStanceSignal(data.stanceSignal);
+      }
+
       if (data.mode === 'hint') {
         setHintText(data.hintText || 'Try speaking one simple polite English sentence.');
         setHelpLevel(data.nextHelpLevel ?? 1);
@@ -595,6 +604,15 @@ export default function ConversationScene({
 
   const isPhraseSaved = (english) => savedPhrases.some((p) => p.english === english);
 
+  const stanceMeta =
+    stanceSignal === 'contradicted'
+      ? { label: 'Contradiction Risk', tone: 'warn' }
+      : stanceSignal === 'caved_pressure'
+        ? { label: 'Caved to Pressure', tone: 'warn' }
+        : stanceSignal === 'needs_rescue'
+          ? { label: 'Needs Rescue', tone: 'alert' }
+          : { label: 'Calm & Consistent', tone: 'good' };
+
   const Icon =
     location.id === 'cafe'
       ? Coffee
@@ -639,22 +657,38 @@ export default function ConversationScene({
               isListeningUser={isRecording}
             />
             <div className="diorama-overlay-bar">
-              <div className="npc-status-pill">
-                <span
-                  className={`status-dot ${
-                    isThinking ? 'is-busy' : isSpeakingNpc ? 'is-speaking' : completed ? 'is-done' : ''
-                  }`}
-                />
-                <span>
-                  <b>{location.npcName}</b> ·{' '}
-                  {isThinking
-                    ? 'Thinking...'
-                    : isSpeakingNpc
-                      ? 'Speaking...'
-                      : completed
-                        ? 'Completed!'
-                        : 'Listening'}
-                </span>
+              <div className="diorama-status-group">
+                <div className="npc-status-pill">
+                  <span
+                    className={`status-dot ${
+                      isThinking ? 'is-busy' : isSpeakingNpc ? 'is-speaking' : completed ? 'is-done' : ''
+                    }`}
+                  />
+                  <span>
+                    <b>{location.npcName}</b> ·{' '}
+                    {isThinking
+                      ? 'Thinking...'
+                      : isSpeakingNpc
+                        ? 'Speaking...'
+                        : completed
+                          ? 'Completed!'
+                          : 'Listening'}
+                  </span>
+                </div>
+                <div
+                  className={`composure-meter is-${stanceMeta.tone}`}
+                  title="Live Sarvam Prism composure & stance tracker"
+                >
+                  <span className="composure-meter__label">
+                    {stanceMeta.label} · <b>{composure}%</b>
+                  </span>
+                  <div className="composure-meter__track">
+                    <div
+                      className="composure-meter__fill"
+                      style={{ width: `${Math.max(12, Math.min(100, composure))}%` }}
+                    />
+                  </div>
+                </div>
               </div>
               {!completed && (
                 <div className="diorama-overlay-actions">
@@ -885,6 +919,31 @@ export default function ConversationScene({
                         <p>{reportCard.improvementTip}</p>
                       </div>
                     </div>
+
+                    {reportCard.consistencyVerdict && (
+                      <div className="report-consistency">
+                        <label>Consistency &amp; Bias Check (Sarvam Prism)</label>
+                        <p>{reportCard.consistencyVerdict}</p>
+                      </div>
+                    )}
+
+                    {(reportCard.beforeLine || reportCard.afterLine) && (
+                      <div className="report-diff">
+                        <label>Before → After Upgrade</label>
+                        {reportCard.beforeLine && (
+                          <div className="report-diff__before">
+                            <span>You said</span>
+                            <p>{reportCard.beforeLine}</p>
+                          </div>
+                        )}
+                        {reportCard.afterLine && (
+                          <div className="report-diff__after">
+                            <span>Polished</span>
+                            <p>{reportCard.afterLine}</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {reportCard.difficultSentences?.length > 0 && (
                       <div className="report-sentences">

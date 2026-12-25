@@ -2463,6 +2463,118 @@
   color: #575049;
 }
 
+/* --- Live Composure Meter & Report Card Consistency / Diff --- */
+.diorama-status-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.composure-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: rgba(255, 253, 248, 0.94);
+  border: 1px solid rgba(38, 34, 30, 0.14);
+  min-width: 132px;
+}
+
+.composure-meter__label {
+  font-size: 11px;
+  color: #44403c;
+  white-space: nowrap;
+}
+
+.composure-meter__track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(38, 34, 30, 0.1);
+  overflow: hidden;
+}
+
+.composure-meter__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #16a34a;
+  transition: width 0.3s ease, background-color 0.25s ease;
+}
+
+.composure-meter.is-warn .composure-meter__fill {
+  background: #d97706;
+}
+
+.composure-meter.is-alert .composure-meter__fill {
+  background: #dc2626;
+}
+
+.report-consistency {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #eef2ff;
+  border: 1px solid rgba(79, 70, 229, 0.22);
+}
+
+.report-consistency label,
+.report-diff label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #575049;
+  margin-bottom: 4px;
+}
+
+.report-consistency p {
+  margin: 0;
+  font-size: 13px;
+  color: #1e1b4b;
+}
+
+.report-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid rgba(38, 34, 30, 0.12);
+}
+
+.report-diff__before,
+.report-diff__after {
+  padding: 7px 10px;
+  border-radius: 9px;
+}
+
+.report-diff__before {
+  background: #fef2f2;
+}
+
+.report-diff__after {
+  background: #ecfdf5;
+}
+
+.report-diff__before span,
+.report-diff__after span {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #575049;
+}
+
+.report-diff__before p,
+.report-diff__after p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #26221e;
+}
+
 @media (max-width: 720px) {
   .skill-grid,
   .studio-cards {

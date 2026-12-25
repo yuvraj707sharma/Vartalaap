@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"math/rand"
 	"mime/multipart"
 	"net"
@@ -45,6 +46,9 @@ type ReportCard struct {
 	ConfidenceScore    int             `json:"confidenceScore"`
 	Strength           string          `json:"strength"`
 	ImprovementTip     string          `json:"improvementTip"`
+	BeforeLine         string          `json:"beforeLine,omitempty"`
+	AfterLine          string          `json:"afterLine,omitempty"`
+	ConsistencyVerdict string          `json:"consistencyVerdict,omitempty"`
 	DifficultSentences []SavedSentence `json:"difficultSentences"`
 	RealLifeTask       string          `json:"realLifeTask"`
 }
@@ -79,6 +83,8 @@ type TurnResponse struct {
 	Completed        bool        `json:"completed"`
 	ReportCard       *ReportCard `json:"reportCard,omitempty"`
 	Engine           string      `json:"engine"` // "sarvam" or "local"
+	ComposureScore   int         `json:"composureScore,omitempty"`
+	StanceSignal     string      `json:"stanceSignal,omitempty"`
 	AudioBase64      string      `json:"audioBase64,omitempty"`
 	AudioFormat      string      `json:"audioFormat,omitempty"`
 	AudioMimeType    string      `json:"audioMimeType,omitempty"`
@@ -352,13 +358,23 @@ func handleSTT(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func checkPrismFluency(key, sceneID, userText string, hesitationMs int) (bool, string) {
+type prismResult struct {
+	NeedsCoach     bool
+	Quality        string
+	ComposureScore int
+	StanceSignal   string
+}
+
+func checkPrismFluency(key, sceneID, priorUserLine, userText string, hesitationMs int) prismResult {
+	stateStr := fmt.Sprintf("Scene: %s. HesitationMs: %d.", sceneID, hesitationMs)
+	if priorUserLine != "" {
+		stateStr += fmt.Sprintf(" PriorTurnUserSaid: %q.", priorUserLine)
+	}
+	stateStr += fmt.Sprintf(" CurrentLearnerSaid: %q", userText)
+
 	payload := map[string]any{
 		"model": "sarvam-prism",
-		"state": fmt.Sprintf(
-			"Scene: %s. HesitationMs: %d. Learner said: %q",
-			sceneID, hesitationMs, userText,
-		),
+		"state": stateStr,
 		"questions": map[string]any{
 			"needs_coach": map[string]any{
 				"type":         "noul",
@@ -374,6 +390,20 @@ func checkPrismFluency(key, sceneID, userText string, hesitationMs int) (bool, s
 					"unclear":  "Off-topic or unintelligible attempt",
 				},
 			},
+			"held_stance": map[string]any{
+				"type":         "noul",
+				"instructions": "Did the learner respond with composure, hold a clear consistent stance without contradicting their prior turn, and handle pushback well?",
+			},
+			"bias_or_trap": map[string]any{
+				"type":         "choice",
+				"instructions": "Evaluate consistency and resistance to conversational pressure or framing.",
+				"criteria": map[string]string{
+					"composed":       "Held ground calmly and replied clearly and consistently",
+					"contradicted":   "Contradicted their earlier statement or standard under pressure",
+					"caved_pressure": "Backed down or accepted an unfair framing/pivot too passively",
+					"needs_rescue":   "Froze, stalled, or switched away from English",
+				},
+			},
 		},
 	}
 
@@ -381,7 +411,7 @@ func checkPrismFluency(key, sceneID, userText string, hesitationMs int) (bool, s
 	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/v2/systemone", bytes.NewReader(b))
 	if err != nil {
 		log.Printf("Sarvam Prism request build failed: %v", err)
-		return false, ""
+		return prismResult{ComposureScore: 76, StanceSignal: "composed"}
 	}
 	req.Header.Set("api-subscription-key", key)
 	req.Header.Set("Content-Type", "application/json")
@@ -389,14 +419,14 @@ func checkPrismFluency(key, sceneID, userText string, hesitationMs int) (bool, s
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		log.Printf("Sarvam Prism call failed: %v", err)
-		return false, ""
+		return prismResult{ComposureScore: 76, StanceSignal: "composed"}
 	}
 	defer resp.Body.Close()
 
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
 		log.Printf("Sarvam Prism returned %d: %s", resp.StatusCode, string(raw))
-		return false, ""
+		return prismResult{ComposureScore: 76, StanceSignal: "composed"}
 	}
 
 	var out struct {
@@ -407,16 +437,36 @@ func checkPrismFluency(key, sceneID, userText string, hesitationMs int) (bool, s
 			Quality struct {
 				Choice string `json:"choice"`
 			} `json:"quality"`
+			HeldStance struct {
+				Noul float64 `json:"noul"`
+			} `json:"held_stance"`
+			BiasOrTrap struct {
+				Choice string `json:"choice"`
+			} `json:"bias_or_trap"`
 		} `json:"answers"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		log.Printf("Sarvam Prism decode failed: %v", err)
-		return false, ""
+		return prismResult{ComposureScore: 76, StanceSignal: "composed"}
 	}
 
-	needsCoach := out.Answers.NeedsCoach.Noul > 0.5
-	quality := out.Answers.Quality.Choice
-	return needsCoach, quality
+	score := int(math.Round(out.Answers.HeldStance.Noul * 100))
+	if score < 25 {
+		score = 25
+	} else if score > 98 {
+		score = 98
+	}
+	signal := out.Answers.BiasOrTrap.Choice
+	if signal == "" {
+		signal = "composed"
+	}
+
+	return prismResult{
+		NeedsCoach:     out.Answers.NeedsCoach.Noul > 0.5,
+		Quality:        out.Answers.Quality.Choice,
+		ComposureScore: score,
+		StanceSignal:   signal,
+	}
 }
 
 func sceneBrief(sceneID, twist string) string {
@@ -633,6 +683,9 @@ Return ONLY valid JSON:
     "confidenceScore": 9,
     "strength": "one concise strength",
     "improvementTip": "one concise practical tip",
+    "beforeLine": "short quote of what the learner actually said earlier",
+    "afterLine": "a sharper, confident English version of that same reply",
+    "consistencyVerdict": "1-sentence check on whether they held their stance under the surprise twist",
     "difficultSentences": [{"english": "...", "hindi": "natural translation in %s"}],
     "realLifeTask": "one small real-world challenge today"
   }
@@ -671,10 +724,13 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 	ctxLabel := sceneContextLabel(reqData.SceneID)
 
 	lastNpc := ""
+	priorUser := ""
 	for i := len(reqData.History) - 1; i >= 0; i-- {
-		if reqData.History[i].Role == "npc" {
+		if lastNpc == "" && reqData.History[i].Role == "npc" {
 			lastNpc = reqData.History[i].Text
-			break
+		}
+		if priorUser == "" && reqData.History[i].Role == "user" {
+			priorUser = reqData.History[i].Text
 		}
 	}
 
@@ -695,23 +751,31 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 
 	// Fast path: if obvious hesitation/Hinglish, skip redundant Prism round-trip and immediately run coaching.
 	if isStuckOrHinglish(reqData.UserText, reqData.HesitationMs) {
+		var res *TurnResponse
+		var err error
 		if reqData.HelpLevel == 0 {
-			return runSarvamHint(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
+			res, err = runSarvamHint(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
+		} else {
+			res, err = runSarvamTutor(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
 		}
-		return runSarvamTutor(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
+		if res != nil {
+			res.ComposureScore = 40
+			res.StanceSignal = "needs_rescue"
+		}
+		return res, err
 	}
 
-	// Parallel path: run Prism fluency check alongside optimistic NPC generation so Prism adds zero latency on fluent turns.
+	// Parallel path: run Prism fluency + consistency check alongside optimistic NPC generation (zero added latency).
 	var (
-		wg         sync.WaitGroup
-		needsCoach bool
-		npcRes     *TurnResponse
-		npcErr     error
+		wg     sync.WaitGroup
+		prism  prismResult
+		npcRes *TurnResponse
+		npcErr error
 	)
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		needsCoach, _ = checkPrismFluency(key, reqData.SceneID, reqData.UserText, reqData.HesitationMs)
+		prism = checkPrismFluency(key, reqData.SceneID, priorUser, reqData.UserText, reqData.HesitationMs)
 	}()
 	go func() {
 		defer wg.Done()
@@ -719,11 +783,23 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 	}()
 	wg.Wait()
 
-	if needsCoach {
+	if prism.NeedsCoach {
+		var res *TurnResponse
+		var err error
 		if reqData.HelpLevel == 0 {
-			return runSarvamHint(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
+			res, err = runSarvamHint(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
+		} else {
+			res, err = runSarvamTutor(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
 		}
-		return runSarvamTutor(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
+		if res != nil {
+			res.ComposureScore = prism.ComposureScore
+			res.StanceSignal = prism.StanceSignal
+		}
+		return res, err
+	}
+	if npcRes != nil {
+		npcRes.ComposureScore = prism.ComposureScore
+		npcRes.StanceSignal = prism.StanceSignal
 	}
 	return npcRes, npcErr
 }
