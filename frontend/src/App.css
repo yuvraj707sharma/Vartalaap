@@ -2265,6 +2265,32 @@
   font-weight: 600;
 }
 
+.controls-row--voice-only {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.handsfree-toggle-btn {
+  padding: 0 14px;
+  min-height: 46px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(38, 34, 30, 0.16);
+  background: #f8f4e8;
+  color: #44403c;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.handsfree-toggle-btn.is-active {
+  background: #ecfdf5;
+  border-color: #16a34a;
+  color: #15803d;
+}
+
 @media (max-width: 720px) {
   .skill-grid,
   .studio-cards {

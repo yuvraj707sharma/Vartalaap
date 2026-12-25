@@ -53,6 +53,7 @@ export default function ConversationScene({
   const [isRecording, setIsRecording] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
   const [isSpeakingNpc, setIsSpeakingNpc] = useState(false);
+  const [handsFree, setHandsFree] = useState(false);
   const [statusNote, setStatusNote] = useState('Hold Mic (or Space) to speak');
 
   const mediaRecorderRef = useRef(null);
@@ -68,6 +69,8 @@ export default function ConversationScene({
   const wsPartialRef = useRef('');
   const streamPlayerRef = useRef(null);
   const wsCallbacksRef = useRef({});
+  const vadCleanupRef = useRef(null);
+  const stopRecordingRef = useRef(() => {});
 
   const playServerOrFetchVoice = useCallback(
     (text, role, lang, inlineData) => {
@@ -295,7 +298,9 @@ export default function ConversationScene({
       try {
         const form = new FormData();
         if (audioBlob && audioBlob.size > 400) {
-          form.append('file', audioBlob, 'speech.webm');
+          const cleanType = (audioBlob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
+          const ext = cleanType.includes('mp4') ? 'mp4' : cleanType.includes('ogg') ? 'ogg' : 'webm';
+          form.append('file', audioBlob, `speech.${ext}`);
         }
         form.append(
           'payload',
@@ -380,14 +385,56 @@ export default function ConversationScene({
     if (navigator.mediaDevices?.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+        // In Hands-Free mode, watch mic energy and auto-stop ~1.1s after trailing silence.
+        if (handsFree) {
+          try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+              const vadCtx = new AudioCtx();
+              const src = vadCtx.createMediaStreamSource(stream);
+              const analyser = vadCtx.createAnalyser();
+              analyser.fftSize = 1024;
+              src.connect(analyser);
+              const samples = new Float32Array(analyser.fftSize);
+              let heardSpeech = false;
+              let lastLoudAt = performance.now();
+
+              const timer = setInterval(() => {
+                analyser.getFloatTimeDomainData(samples);
+                let sum = 0;
+                for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];
+                const rms = Math.sqrt(sum / samples.length);
+                const now = performance.now();
+                if (rms > 0.018) {
+                  heardSpeech = true;
+                  lastLoudAt = now;
+                } else if (heardSpeech && now - lastLoudAt > 1100) {
+                  stopRecordingRef.current?.();
+                }
+              }, 110);
+
+              vadCleanupRef.current = () => {
+                clearInterval(timer);
+                try { src.disconnect(); } catch {}
+                try { if (vadCtx.state !== 'closed') vadCtx.close(); } catch {}
+              };
+            }
+          } catch {
+            // Fall back to manual tap-to-stop if AudioContext is unavailable
+          }
+        }
+
         if (rtClientRef.current?.isConnected() && rtClientRef.current.startStreamingMic(stream, location.id)) {
           wsStreamRef.current = stream;
           wsStreamingActiveRef.current = true;
           setIsRecording(true);
           setStatusNote(
-            mustRepeatSolo
-              ? 'Solo attempt — streaming live...'
-              : 'Streaming live... release when finished'
+            handsFree
+              ? 'Hands-Free active — speak naturally, pauses auto-send'
+              : mustRepeatSolo
+                ? 'Solo attempt — streaming live...'
+                : 'Streaming live... release when finished'
           );
           return;
         }
@@ -406,7 +453,9 @@ export default function ConversationScene({
           stream.getTracks().forEach((t) => t.stop());
           const durationMs = Math.round(performance.now() - recordStartRef.current);
           const fallbackTranscript = speechTranscriptRef.current;
-          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+          // Strip ";codecs=..." suffix so iOS Safari audio/mp4 and Chrome audio/webm parse cleanly on Sarvam STT.
+          const cleanMime = (recorder.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+          const blob = new Blob(chunksRef.current, { type: cleanMime });
           const hesitationMs = !fallbackTranscript && blob.size <= 400 && durationMs > 900 ? 3000 : 0;
           submitVoiceTurn(blob, fallbackTranscript, hesitationMs);
         };
@@ -414,9 +463,11 @@ export default function ConversationScene({
         mediaRecorderRef.current = recorder;
         setIsRecording(true);
         setStatusNote(
-          mustRepeatSolo
-            ? 'Solo attempt — speaking without help...'
-            : 'Listening... release when finished'
+          handsFree
+            ? 'Hands-Free active — speak naturally, pauses auto-send'
+            : mustRepeatSolo
+              ? 'Solo attempt — speaking without help...'
+              : 'Listening... release when finished'
         );
         return;
       } catch {
@@ -425,11 +476,13 @@ export default function ConversationScene({
     }
 
     setStatusNote('Mic unavailable — tap Hint / Hindi Coach if testing without a mic!');
-  }, [completed, isRecording, isThinking, location.id, mustRepeatSolo, submitVoiceTurn]);
+  }, [completed, handsFree, isRecording, isThinking, location.id, mustRepeatSolo, submitVoiceTurn]);
 
   const stopRecording = useCallback(() => {
     if (!isRecording) return;
     setIsRecording(false);
+    vadCleanupRef.current?.();
+    vadCleanupRef.current = null;
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -485,6 +538,10 @@ export default function ConversationScene({
     mustRepeatSolo,
     step,
   ]);
+
+  stopRecordingRef.current = stopRecording;
+
+  useEffect(() => () => vadCleanupRef.current?.(), []);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -720,19 +777,43 @@ export default function ConversationScene({
                       className={`mic-hold-btn mic-hold-btn--full ${isRecording ? 'is-recording' : ''}`}
                       onPointerDown={(e) => {
                         e.preventDefault();
+                        if (handsFree) {
+                          if (isRecording) stopRecording();
+                          else startRecording();
+                          return;
+                        }
                         e.currentTarget.setPointerCapture?.(e.pointerId);
                         startRecording();
                       }}
                       onPointerUp={(e) => {
                         e.preventDefault();
-                        stopRecording();
+                        if (!handsFree) stopRecording();
                       }}
-                      onPointerCancel={() => stopRecording()}
+                      onPointerCancel={() => {
+                        if (!handsFree) stopRecording();
+                      }}
                       onContextMenu={(e) => e.preventDefault()}
                       disabled={isThinking}
                     >
                       <Mic size={19} />
-                      <span>{isRecording ? 'Release to Send' : 'Hold to Speak'}</span>
+                      <span>
+                        {handsFree
+                          ? isRecording
+                            ? 'Listening... (Tap to Send)'
+                            : 'Tap to Speak'
+                          : isRecording
+                            ? 'Release to Send'
+                            : 'Hold to Speak'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`handsfree-toggle-btn ${handsFree ? 'is-active' : ''}`}
+                      onClick={() => setHandsFree((prev) => !prev)}
+                      disabled={isRecording}
+                      title="Toggle Hands-Free auto-send on silence"
+                    >
+                      {handsFree ? 'Hands-Free: ON' : 'Hands-Free'}
                     </button>
                   </div>
                 </div>

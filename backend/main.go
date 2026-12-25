@@ -15,6 +15,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"strings"
@@ -239,13 +240,33 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func transcribeSarvamAudio(key string, audioBytes []byte, filename string) (string, string, error) {
-	if filename == "" {
-		filename = "speech.webm"
+func cleanAudioFileAndMIME(filename, rawContentType string) (string, string) {
+	baseType := strings.ToLower(strings.TrimSpace(strings.Split(rawContentType, ";")[0]))
+	ext := strings.ToLower(filepath.Ext(filename))
+
+	switch {
+	case strings.Contains(baseType, "mp4") || strings.Contains(baseType, "m4a") || ext == ".mp4" || ext == ".m4a":
+		return "speech.mp4", "audio/mp4"
+	case strings.Contains(baseType, "ogg") || ext == ".ogg":
+		return "speech.ogg", "audio/ogg"
+	case strings.Contains(baseType, "mpeg") || strings.Contains(baseType, "mp3") || ext == ".mp3":
+		return "speech.mp3", "audio/mpeg"
+	case strings.Contains(baseType, "wav") || ext == ".wav":
+		return "speech.wav", "audio/wav"
+	default:
+		return "speech.webm", "audio/webm"
 	}
+}
+
+func transcribeSarvamAudio(key string, audioBytes []byte, filename, rawContentType string) (string, string, error) {
+	cleanName, cleanMIME := cleanAudioFileAndMIME(filename, rawContentType)
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", filename)
+
+	hdr := make(textproto.MIMEHeader)
+	hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, cleanName))
+	hdr.Set("Content-Type", cleanMIME)
+	part, err := writer.CreatePart(hdr)
 	if err != nil {
 		return "", "", err
 	}
@@ -317,7 +338,7 @@ func handleSTT(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	transcript, langCode, err := transcribeSarvamAudio(key, audioBytes, header.Filename)
+	transcript, langCode, err := transcribeSarvamAudio(key, audioBytes, header.Filename, header.Header.Get("Content-Type"))
 	if err != nil {
 		log.Printf("Sarvam STT failed: %v", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
@@ -1118,7 +1139,7 @@ func handleVoiceTurn(w http.ResponseWriter, r *http.Request) {
 		defer file.Close()
 		audioBytes, readErr := io.ReadAll(file)
 		if readErr == nil && len(audioBytes) > 400 && key != "" {
-			if sttText, _, sttErr := transcribeSarvamAudio(key, audioBytes, header.Filename); sttErr == nil && sttText != "" {
+			if sttText, _, sttErr := transcribeSarvamAudio(key, audioBytes, header.Filename, header.Header.Get("Content-Type")); sttErr == nil && sttText != "" {
 				transcript = sttText
 			} else if sttErr != nil {
 				log.Printf("Voice-turn STT fallback to client transcript: %v", sttErr)
