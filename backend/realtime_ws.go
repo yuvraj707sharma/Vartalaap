@@ -171,7 +171,7 @@ func dialSarvamTTSWS(key string) (*websocket.Conn, error) {
 	return conn, err
 }
 
-func streamSarvamTTSWS(ctx context.Context, key, text, role, langCode, sceneID string, preDialed *websocket.Conn, emit func(any)) bool {
+func streamSarvamTTSWS(ctx context.Context, key, text, role, langCode, sceneID, coachLang string, preDialed *websocket.Conn, emit func(any)) bool {
 	if strings.TrimSpace(text) == "" || key == "" {
 		if preDialed != nil {
 			_ = preDialed.Close()
@@ -179,7 +179,7 @@ func streamSarvamTTSWS(ctx context.Context, key, text, role, langCode, sceneID s
 		return false
 	}
 
-	speaker, defaultLang, pace := pickTTSSpeaker(role, sceneID)
+	speaker, defaultLang, pace := pickTTSSpeaker(role, sceneID, coachLang)
 	lang := langCode
 	if lang == "" {
 		lang = defaultLang
@@ -452,10 +452,11 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 					if out.Mode == "npc" {
 						spokenText, role, lang = out.NpcReply, "npc", "en-IN"
 					} else if out.Mode == "tutor" {
-						spokenText, role, lang = out.TutorHindi, "tutor", "hi-IN"
+						spec := resolveCoachLanguage(reqData.CoachLang)
+						spokenText, role, lang = out.TutorHindi, "tutor", spec.TTSCode
 					}
 					if spokenText != "" {
-						_ = streamSarvamTTSWS(ctx, key, spokenText, role, lang, reqData.SceneID, preDialed, emit)
+						_ = streamSarvamTTSWS(ctx, key, spokenText, role, lang, reqData.SceneID, reqData.CoachLang, preDialed, emit)
 						return
 					}
 				}

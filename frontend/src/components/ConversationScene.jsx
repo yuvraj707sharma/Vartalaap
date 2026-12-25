@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import SceneStageVisual from './SceneStageVisual.jsx';
+import { COACH_LANGUAGES } from '../scene/locations.js';
 
 import {
   createStreamingMp3Player,
@@ -32,11 +33,13 @@ const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
 export default function ConversationScene({
   location,
+  coachLang = 'hi-IN',
   savedPhrases,
   onSavePhrase,
   onBack,
   onComplete,
 }) {
+  const coachSpec = COACH_LANGUAGES.find((l) => l.code === coachLang) || COACH_LANGUAGES[0];
   const [messages, setMessages] = useState([
     { role: 'npc', text: location.greeting, isSurprise: false },
   ]);
@@ -133,9 +136,9 @@ export default function ConversationScene({
           suggestedEnglish: data.suggestedEnglish,
           wordByWord: data.wordByWord || [],
         });
-        setStatusNote('Hindi Coach is helping — listen, then say it again without help!');
+        setStatusNote(`${coachSpec.name} Coach is helping — listen, then say it again without help!`);
         if (!skipAudio && data.tutorHindi) {
-          playServerOrFetchVoice(data.tutorHindi, 'tutor', 'hi-IN', data);
+          playServerOrFetchVoice(data.tutorHindi, 'tutor', coachLang, data);
         }
       } else {
         setHintText('');
@@ -184,7 +187,7 @@ export default function ConversationScene({
       setIsThinking(false);
       applyTurnResponse(data, { skipAudio: true });
       const role = data.mode === 'tutor' ? 'tutor' : 'npc';
-      const lang = role === 'tutor' ? 'hi-IN' : 'en-IN';
+      const lang = role === 'tutor' ? coachLang : 'en-IN';
       const text = role === 'tutor' ? data.tutorHindi : data.npcReply;
       if (text) {
         streamPlayerRef.current = createStreamingMp3Player({
@@ -257,6 +260,7 @@ export default function ConversationScene({
             twistPrompt: location.twistPrompt,
             sessionSeed: location.sessionSeed,
             includeAudio: true,
+            coachLang,
           }),
         });
         const data = await res.json();
@@ -269,6 +273,7 @@ export default function ConversationScene({
     },
     [
       applyTurnResponse,
+      coachLang,
       helpLevel,
       isThinking,
       location.id,
@@ -305,6 +310,7 @@ export default function ConversationScene({
             twistPrompt: location.twistPrompt,
             sessionSeed: location.sessionSeed,
             includeAudio: true,
+            coachLang,
           })
         );
 
@@ -326,6 +332,7 @@ export default function ConversationScene({
     },
     [
       applyTurnResponse,
+      coachLang,
       helpLevel,
       isThinking,
       location.id,
@@ -451,6 +458,7 @@ export default function ConversationScene({
         mustRepeatSolo,
         twistPrompt: location.twistPrompt,
         sessionSeed: location.sessionSeed,
+        coachLang,
       });
       if (sent) {
         setIsThinking(true);
@@ -467,6 +475,7 @@ export default function ConversationScene({
       // Ignore
     }
   }, [
+    coachLang,
     helpLevel,
     isRecording,
     location.id,
@@ -580,7 +589,7 @@ export default function ConversationScene({
               {!completed && (
                 <button type="button" className="tutor-trigger-btn" onClick={handleNeedHintOrCoach}>
                   <HelpCircle size={14} />
-                  <span>{helpLevel === 0 ? 'Stuck? Get Hint' : 'Ask Hindi Coach'}</span>
+                  <span>{helpLevel === 0 ? 'Stuck? Get Hint' : `Ask ${coachSpec.name} Coach`}</span>
                 </button>
               )}
             </div>
@@ -635,7 +644,7 @@ export default function ConversationScene({
                         className="hint-escalate-btn"
                         onClick={handleEscalateToCoach}
                       >
-                        Still stuck? Ask Hindi Coach →
+                        Still stuck? Ask {coachSpec.name} Coach →
                       </button>
                     </div>
                     <p>{hintText}</p>
@@ -644,11 +653,11 @@ export default function ConversationScene({
 
                 {/* Stage 2: Full Hindi Coach Popup */}
                 {tutorPopup && (
-                  <div className="tutor-popup" role="region" aria-label="AI Hindi Coach">
+                  <div className="tutor-popup" role="region" aria-label={`AI ${coachSpec.name} Coach`}>
                     <div className="tutor-popup__head">
                       <div className="tutor-popup__badge">
                         <Sparkles size={14} />
-                        <span>AI Hindi Coach</span>
+                        <span>AI {coachSpec.name} Coach</span>
                       </div>
                       <button
                         type="button"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bookmark, ChevronDown, HelpCircle, RotateCcw, Trophy } from 'lucide-react';
+import { Bookmark, ChevronDown, HelpCircle, Languages, RotateCcw, Trophy } from 'lucide-react';
 import CityMapStage from './components/CityMapStage.jsx';
 import SkillCityStage from './components/SkillCityStage.jsx';
 import SkillPickerModal from './components/SkillPickerModal.jsx';
@@ -7,7 +7,13 @@ import AnimatedGuideOverlay from './components/AnimatedGuideOverlay.jsx';
 import ConversationScene from './components/ConversationScene.jsx';
 import SavedPhrasesModal from './components/SavedPhrasesModal.jsx';
 import RealLifeChallengeModal from './components/RealLifeChallengeModal.jsx';
-import { JAIPUR_LOCATIONS, SKILLS, STUDIO_LOCATIONS, createSessionScenario } from './scene/locations.js';
+import {
+  COACH_LANGUAGES,
+  JAIPUR_LOCATIONS,
+  SKILLS,
+  STUDIO_LOCATIONS,
+  createSessionScenario,
+} from './scene/locations.js';
 import { prefetchVoice, unlockVoiceAudio } from './utils/voice.js';
 import './App.css';
 
@@ -44,6 +50,7 @@ export default function App() {
 
   const activeSkill =
     SKILLS.find((s) => s.id === profile.selectedSkillId) || SKILLS[0];
+  const coachLang = profile.coachLang || 'hi-IN';
   const isStudioCity = activeSkill.cityId === 'studio';
 
   useEffect(() => {
@@ -177,6 +184,24 @@ export default function App() {
           <ChevronDown size={14} />
         </button>
 
+        <label className="hud-pill hud-pill--lang" title="Choose your Native AI Coach language">
+          <Languages size={14} />
+          <select
+            className="hud-lang-select"
+            aria-label="Coach language"
+            value={coachLang}
+            onChange={(e) =>
+              setProfile((prev) => ({ ...prev, coachLang: e.target.value }))
+            }
+          >
+            {COACH_LANGUAGES.map((lang) => (
+              <option key={lang.code} value={lang.code}>
+                {lang.name} ({lang.native})
+              </option>
+            ))}
+          </select>
+        </label>
+
         <button
           type="button"
           className="hud-pill hud-pill--btn"
@@ -234,6 +259,7 @@ export default function App() {
       {showSavedModal && (
         <SavedPhrasesModal
           phrases={profile.savedPhrases}
+          coachLang={coachLang}
           onRemove={handleRemovePhrase}
           onClose={() => setShowSavedModal(false)}
         />
@@ -242,6 +268,7 @@ export default function App() {
       {activeLocation && (
         <ConversationScene
           location={activeLocation}
+          coachLang={coachLang}
           savedPhrases={profile.savedPhrases}
           onSavePhrase={handleSavePhrase}
           onBack={handleBackToMap}

@@ -265,6 +265,21 @@
   color: #d97706;
 }
 
+.hud-pill--lang {
+  cursor: pointer;
+}
+
+.hud-lang-select {
+  border: 0;
+  background: transparent;
+  color: #26221e;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  max-width: 122px;
+}
+
 .map-prompt-pill {
   position: absolute;
   left: 50%;
@@ -2216,6 +2231,38 @@
   border-radius: 8px;
   padding: 6px;
   cursor: pointer;
+}
+
+.saved-translate-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: #f8f4e8;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.saved-translate-bar select {
+  flex: 1;
+  border: 1px solid rgba(38, 34, 30, 0.16);
+  background: #fff;
+  color: #26221e;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: inherit;
+}
+
+.saved-item__lang {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  font-style: normal;
+  color: #0284c7;
+  font-weight: 600;
 }
 
 @media (max-width: 720px) {

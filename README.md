@@ -1,41 +1,82 @@
 # Vartalaap
 
-Vartalaap is a 3D real-world English speaking simulator built for Indian learners who understand English well enough to read and listen, yet freeze up when it is time to speak in an actual conversation.
+Vartalaap is a voice-first real-world English speaking simulator and communication gym for Indian learners who can read and understand English, yet freeze up when it is time to speak live.
 
-Instead of flashcards or isolated grammar quizzes, you drop into a stylized 3D city map, enter everyday places, and talk through real tasks out loud with AI characters. Whenever you hesitate, stutter, or slip back into Hinglish, a separate Hindi mentor steps in to calm you down, break the sentence down word by word, and help you say it cleanly.
+You pick a skill track, explore an interactive Jaipur neighborhood map (Chai & Café, IT Office Interview, City Park) or Bengaluru Communication Studio (Public Speaking, Debating, Networking), handle unexpected conversational twists out loud, and get instant native-language coaching whenever you hesitate or switch back to your mother tongue.
 
 Built for the **Sarvam Year-End Hackathon** under **Resolution 04: Learn a New Skill**.
 
-## Starting Scope (Jaipur MVP)
+- **Live App:** https://vartalaap-tau.vercel.app
 
-Rather than spreading thin across dozens of cities and menus right away, the first build focuses on a single starting neighborhood in **Jaipur** (around MI Road) so the map, voice latency, and coaching loop feel tight and responsive before we expand outward:
+## Sarvam AI Stack (5 Products Integrated)
 
-- **3D City Map:** Stylized 3D view of Jaipur using MapLibre GL JS and Three.js, with localized pins and street-level camera transitions.
-- **Location 1 — Café:** Walk up to the counter and complete a spoken task with the barista (for example, ordering a cold coffee with less sugar and asking for the Wi-Fi password).
-- **Location 2 — Taxi Stand:** Negotiate a ride, confirm your destination, and ask about the fare and pickup point in natural spoken English.
+| Product | Model / Endpoint | Role in Vartalaap |
+| --- | --- | --- |
+| **Saaras** | `saaras:v4` (`POST /speech-to-text`, `wss://api.sarvam.ai/speech-to-text-realtime/ws`, `mode=codemix`) | Transcribes English and Hinglish/regional code-mixed voice attempts accurately |
+| **Sarvam Prism** | `sarvam-prism` (`POST /v2/systemone`, `noul` + `choice`) | Scores spoken fluency in parallel with LLM generation to trigger coaching only when needed |
+| **Sarvam 105B** | `sarvam-105b-conversations` (`POST /v2/chat/completions`) | Generates dynamic scene characters, surprise twists, native-language hints, word-by-word coach breakdowns, and session Report Cards |
+| **Bulbul** | `bulbul:v4-flash` (`POST /text-to-speech/stream`, `wss://api.sarvam.ai/text-to-speech/ws`, `mp3`) | Speaks both the English scene character and the native-language coach with distinct regional voices |
+| **Mayura (Sarvam Translate)** | `mayura:v1` (`POST /translate`, `mode=modern-colloquial`) | Translates saved difficult English sentences inside the Phrasebook into any supported Indian language |
 
-More locations (office, airport, metro) and additional Indian cities will be layered in step by step once the Jaipur loop is solid.
+## Supported Native Coach Languages (10 Indian Languages)
 
-## How the Dual-Track Coaching Works
+Choose your preferred mentor language directly from the top bar or inside **My Phrasebook**:
 
-1. **Enter a location** from the 3D Jaipur map to load the scene and mission prompt.
-2. **Hold Spacebar (or tap the Mic button)** to speak to the character in front of you.
-3. **If your reply is clear and on-track:** The café barista or taxi driver responds naturally in Indian English and moves the conversation forward.
-4. **If you freeze, stutter, or switch to Hinglish:** The scene softly pauses, a Hindi Coach overlay appears, and a warm mentor voice reassures you in Hindi (*"Sunn, yaha tu thoda atak gaya—ghabra mat! Isko English me aise bolenge..."*) with a word-by-word breakdown so you can repeat the line with confidence.
+- Hindi (`hi-IN`) — `ishita_enhi_companion`
+- Bengali (`bn-IN`) — `roopa_bn_conversational`
+- Tamil (`ta-IN`) — `nila_ta_customer`
+- Telugu (`te-IN`) — `kavitha_te_conversation`
+- Marathi (`mr-IN`) — `ishita_mr_conversational`
+- Gujarati (`gu-IN`) — `pooja_gu_conversational`
+- Kannada (`kn-IN`) — `chaitra_kn_conversation`
+- Malayalam (`ml-IN`) — `anagha_ml_companion`
+- Punjabi (`pa-IN`) — `anand_pa_conversation`
+- Odia (`od-IN` TTS / `or-IN` STT) — `rashmita_or_companion`
 
-## Tech Stack
+## Core Loop
 
-- **Frontend:** MapLibre GL JS v6 + Three.js for the 3D map and interactive location scenes, plus browser audio capture (`MediaRecorder` and Web Audio API).
-- **Backend:** Go for low-latency conversation orchestration, session state, and streaming between the browser and Sarvam APIs.
-- **Sarvam AI Stack:**
-  - **Saaras v4** — Speech-to-text with native support for Indian accents and Hindi/English code-mixing.
-  - **Sarvam Prism** — Fast single-pass decision scoring (`/v2/systemone`) to detect hesitation, Hinglish switches, and task progress with calibrated probabilities.
-  - **Sarvam 105B** — Dual-mode generation for realistic NPC replies (`sarvam-105b-conversations`) and supportive Hindi Coach explanations.
-  - **Bulbul v4 Flash** — Low-latency dual-voice text-to-speech (`en-IN` for scene characters, `hi-IN` for the Hindi mentor).
+1. **Choose a Skill & Native Coach Language:** Pick Everyday Spoken English (Jaipur Map) or Public Speaking / Debate / Networking (Bengaluru Studio), and set your mentor language.
+2. **Enter a Scene & Hold Mic (or Spacebar):** Speak naturally to the Café barista, interviewer, park local, or stage audience.
+3. **Dual-Track Coaching When Stuck:** If you hesitate or switch away from English, Track 1 gives a gentle hint first; if you're still stuck, Track 2 pauses the scene and opens your native-language Coach with word-by-word breakdowns and audio.
+4. **Solo Repeat & Surprise Twist:** Repeat the line without reading help, then adapt to a randomized mid-conversation curveball.
+5. **Report Card & Phrasebook:** Review your clarity and confidence scores, save tricky sentences, translate them with Sarvam Translate, and complete a real-life mini task offline.
 
-## Planned Roadmap
+## Local Setup
 
-- Set up the Go backend service for Sarvam STT, Prism decision routing, 105B dialogue, and Bulbul TTS.
-- Build the Jaipur MI Road 3D map view with interactive Café and Taxi Stand pins.
-- Implement the 3D Café and Taxi Stand conversation scenes with mission tracking and the Hindi Coach overlay.
-- Expand to additional Jaipur neighborhoods and new Indian cities.
+### Prerequisites
+- **Go 1.24+**
+- **Node.js 20+** and `npm`
+- A Sarvam AI API key from [indus.sarvam.ai](https://indus.sarvam.ai/key-management)
+
+### 1. Start the Go Backend (`:8080`)
+```bash
+cd backend
+cp .env.example .env
+# Add your key to backend/.env:
+# SARVAM_API_KEY=sk_...
+go run .
+```
+
+### 2. Start the Vite + React Frontend (`:5173`)
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite proxies `/api/*` (including `/api/ws` WebSocket streaming) to `http://localhost:8080`.
+
+## Deployment
+
+### Vercel (Frontend + Go Services)
+[`vercel.json`](vercel.json) configures single-origin **Vercel Services** routing (`/api/(.*)` -> `backend/main.go`, `/(.*)` -> `frontend/dist`):
+1. Link and add `SARVAM_API_KEY` as a Vercel Secret environment variable (`production`, `preview`).
+2. Deploy with `vercel deploy --prod`.
+
+### Optional Standalone Android / ARMv7 Edge Server (Moto C Plus)
+To run the real-time WebSocket streaming backend (`wss://` bridge) as a lightweight ~6.7 MB static Go binary on an ARMv7 device without affecting existing services:
+```bash
+cd backend
+GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/vartalaap-arm7 .
+# Copy binary + .env to a separate directory and launch on its own port, e.g. PORT=8090
+```
