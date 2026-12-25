@@ -12,6 +12,18 @@ export const LOCATIONS = [
     hotspot: { left: '31.1%', top: '44.5%' },
   },
   {
+    id: 'office',
+    title: 'IT Office',
+    subtitle: 'Job Interview',
+    npcName: 'Interviewer',
+    greeting: 'Hello! Please have a seat. Could you introduce yourself and explain your project?',
+    goal: 'Introduce yourself and explain your project',
+    sceneSvg: '/scenes/office-scene.svg',
+    aspectRatio: '16 / 9',
+    accent: '#2563eb',
+    hotspot: { left: '53.0%', top: '17.5%' },
+  },
+  {
     id: 'park',
     title: 'City Park',
     subtitle: 'Ask for Directions',
@@ -28,7 +40,6 @@ export const LOCATIONS = [
 export const PREVIEW_PINS = [
   { id: 'mall', title: 'Shopping Mall', left: '28.8%', top: '27.5%' },
   { id: 'bank', title: 'Bank', left: '48.2%', top: '32.0%' },
-  { id: 'office', title: 'IT Office', left: '53.0%', top: '17.5%' },
   { id: 'metro', title: 'Metro Station', left: '75.0%', top: '32.5%' },
   { id: 'college', title: 'College Campus', left: '72.7%', top: '51.0%' },
   { id: 'start', title: 'Starting Point', left: '40.7%', top: '79.5%' },

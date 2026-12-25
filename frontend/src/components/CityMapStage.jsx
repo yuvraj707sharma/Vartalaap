@@ -29,7 +29,7 @@ export default function CityMapStage({ completedIds, onOpenLocation }) {
   };
 
   const handlePreviewClick = (pin) => {
-    setToast(`${pin.title} — Coming soon! Try Chai & Café or City Park.`);
+    setToast(`${pin.title} — Coming soon! Try Chai & Café, IT Office, or City Park.`);
     setTimeout(() => {
       setToast((curr) => (curr?.startsWith(pin.title) ? null : curr));
     }, 2600);

@@ -17,7 +17,7 @@ export default function TourGuideModal({ onClose }) {
             </div>
             <div>
               <strong>1. Pick a place on the Jaipur Map</strong>
-              <p>Click <b>Chai &amp; Café</b> or <b>City Park</b> to enter a real everyday conversation.</p>
+              <p>Click <b>Chai &amp; Café</b>, <b>IT Office</b>, or <b>City Park</b> to enter a real conversation.</p>
             </div>
           </div>
 

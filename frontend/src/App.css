@@ -60,6 +60,10 @@
   background: #f6f2e6;
 }
 
+.svg-logo-patch--office {
+  background: #f7f3e8;
+}
+
 .svg-logo-patch img {
   width: 92%;
   height: 92%;
@@ -518,7 +522,8 @@
   animation: sceneEnterZoom 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.scene-visual-frame.is-cafe {
+.scene-visual-frame.is-cafe,
+.scene-visual-frame.is-office {
   width: min(100cqw, calc(100cqh * 16 / 9));
   aspect-ratio: 16 / 9;
 }
@@ -636,6 +641,21 @@
   animation-delay: 1.8s;
 }
 
+.sunbeam--office-1 {
+  left: 52%;
+  top: 23%;
+  width: 8%;
+  height: 22%;
+}
+
+.sunbeam--office-2 {
+  left: 66%;
+  top: 33%;
+  width: 8%;
+  height: 22%;
+  animation-delay: 1.6s;
+}
+
 @keyframes beamShimmer {
   0%,
   100% {
@@ -675,6 +695,34 @@
   top: 32.5%;
   width: 8%;
   aspect-ratio: 1;
+}
+
+.lamp-glow--office-1 {
+  left: 50.4%;
+  top: 25.0%;
+  width: 6.5%;
+  aspect-ratio: 1;
+}
+
+.lamp-glow--office-2 {
+  left: 33.0%;
+  top: 34.5%;
+  width: 7%;
+  aspect-ratio: 1;
+  animation-delay: 1.4s;
+}
+
+.office-laptop-glow {
+  position: absolute;
+  left: 48.5%;
+  top: 61.5%;
+  width: 3.4%;
+  height: 3.4%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(125, 211, 252, 0.45) 0%, rgba(125, 211, 252, 0) 72%);
+  pointer-events: none;
+  animation: lampPulse 2.8s ease-in-out infinite;
 }
 
 @keyframes lampPulse {
@@ -888,6 +936,18 @@
 .speaker-ring--you-park {
   left: 36.4%;
   top: 54.5%;
+  border-color: #0284c7;
+}
+
+.speaker-ring--interviewer {
+  left: 45.2%;
+  top: 55.2%;
+  border-color: #2563eb;
+}
+
+.speaker-ring--you-office {
+  left: 54.4%;
+  top: 61.0%;
   border-color: #0284c7;
 }
 

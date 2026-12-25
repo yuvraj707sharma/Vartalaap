@@ -1,10 +1,13 @@
 export default function SceneStageVisual({ location, isSpeakingNpc, isListeningUser }) {
   const isCafe = location.id === 'cafe';
+  const isOffice = location.id === 'office';
 
   return (
     <div className="scene-visual-wrap">
       <div
-        className={`scene-visual-frame ${isCafe ? 'is-cafe' : 'is-park'}`}
+        className={`scene-visual-frame ${
+          isCafe ? 'is-cafe' : isOffice ? 'is-office' : 'is-park'
+        }`}
         style={{ aspectRatio: location.aspectRatio }}
       >
         <img
@@ -16,12 +19,10 @@ export default function SceneStageVisual({ location, isSpeakingNpc, isListeningU
 
         {isCafe ? (
           <>
-            {/* Replace baked-in chat icon with the Vartalaap logo */}
             <div className="svg-logo-patch svg-logo-patch--cafe" aria-hidden="true">
               <img src="/logo.svg" alt="" />
             </div>
 
-            {/* Rising coffee steam from kettle & espresso cups */}
             <div className="cafe-steam cafe-steam--kettle" aria-hidden="true">
               <span className="steam-wisp steam-wisp--1" />
               <span className="steam-wisp steam-wisp--2" />
@@ -32,15 +33,12 @@ export default function SceneStageVisual({ location, isSpeakingNpc, isListeningU
               <span className="steam-wisp steam-wisp--2" />
             </div>
 
-            {/* Warm sunlight shimmer through open café windows */}
             <div className="sunbeam sunbeam--1" aria-hidden="true" />
             <div className="sunbeam sunbeam--2" aria-hidden="true" />
 
-            {/* Warm pendant lamp halos */}
             <div className="lamp-glow lamp-glow--1" aria-hidden="true" />
             <div className="lamp-glow lamp-glow--2" aria-hidden="true" />
 
-            {/* Floating sunlit motes */}
             <div className="motes-layer" aria-hidden="true">
               <span className="mote mote--1" />
               <span className="mote mote--2" />
@@ -48,13 +46,37 @@ export default function SceneStageVisual({ location, isSpeakingNpc, isListeningU
               <span className="mote mote--4" />
             </div>
 
-            {/* Active speaker pulse rings on Barista / You */}
             {isSpeakingNpc && <div className="speaker-ring speaker-ring--barista" aria-hidden="true" />}
             {isListeningUser && <div className="speaker-ring speaker-ring--you-cafe" aria-hidden="true" />}
           </>
+        ) : isOffice ? (
+          <>
+            <div className="svg-logo-patch svg-logo-patch--office" aria-hidden="true">
+              <img src="/logo.svg" alt="" />
+            </div>
+
+            {/* Warm daylight streaming through office glass windows */}
+            <div className="sunbeam sunbeam--office-1" aria-hidden="true" />
+            <div className="sunbeam sunbeam--office-2" aria-hidden="true" />
+
+            {/* Overhead pendant & desk bar glow */}
+            <div className="lamp-glow lamp-glow--office-1" aria-hidden="true" />
+            <div className="lamp-glow lamp-glow--office-2" aria-hidden="true" />
+
+            {/* Subtle screen shimmer on interview laptop */}
+            <div className="office-laptop-glow" aria-hidden="true" />
+
+            <div className="motes-layer" aria-hidden="true">
+              <span className="mote mote--1" />
+              <span className="mote mote--2" />
+              <span className="mote mote--4" />
+            </div>
+
+            {isSpeakingNpc && <div className="speaker-ring speaker-ring--interviewer" aria-hidden="true" />}
+            {isListeningUser && <div className="speaker-ring speaker-ring--you-office" aria-hidden="true" />}
+          </>
         ) : (
           <>
-            {/* Fountain water spray & expanding water ripples */}
             <div className="park-fountain" aria-hidden="true">
               <span className="fountain-drop fountain-drop--1" />
               <span className="fountain-drop fountain-drop--2" />
@@ -63,10 +85,8 @@ export default function SceneStageVisual({ location, isSpeakingNpc, isListeningU
               <span className="fountain-ripple fountain-ripple--2" />
             </div>
 
-            {/* Park lamp warm glow */}
             <div className="lamp-glow lamp-glow--park" aria-hidden="true" />
 
-            {/* Drifting breeze leaves / golden pollen */}
             <div className="motes-layer" aria-hidden="true">
               <span className="park-leaf park-leaf--1" />
               <span className="park-leaf park-leaf--2" />
@@ -75,7 +95,6 @@ export default function SceneStageVisual({ location, isSpeakingNpc, isListeningU
               <span className="mote mote--3" />
             </div>
 
-            {/* Active speaker pulse rings on Park Local / You */}
             {isSpeakingNpc && <div className="speaker-ring speaker-ring--park-npc" aria-hidden="true" />}
             {isListeningUser && <div className="speaker-ring speaker-ring--you-park" aria-hidden="true" />}
           </>

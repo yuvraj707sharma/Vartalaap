@@ -243,7 +243,9 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 	needsCoach, prismQuality := checkPrismFluency(key, reqData.SceneID, reqData.UserText, reqData.HesitationMs)
 
 	sceneDesc := "You are a friendly barista at a neighborhood cafe in Jaipur. Goal: help the user order a coffee/chai in 2 simple English turns (1: take drink & customization, 2: confirm & wrap up politely)."
-	if reqData.SceneID == "park" {
+	if reqData.SceneID == "office" {
+		sceneDesc = "You are a friendly technical interviewer at an IT office in Jaipur. Goal: conduct a 2-turn mock job interview in clear English (1: ask candidate to introduce themselves and explain their project, 2: ask one quick follow-up about their role or challenge and wrap up encouragingly)."
+	} else if reqData.SceneID == "park" {
 		sceneDesc = "You are a friendly local sitting on a bench at Jaipur City Park. Goal: help the user ask for directions politely in 2 simple English turns (1: give clear landmark directions, 2: confirm they understood and wish them well)."
 	} else if reqData.SceneID == "taxi" {
 		sceneDesc = "You are a friendly taxi driver at a local taxi stand. Goal: help the user book a ride in 2 simple English turns (1: ask destination/confirm route, 2: confirm fare and start ride politely)."
@@ -348,10 +350,57 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 		"bhai", "bhaiya", "ek ", "dena", "chahiye", "mujhe", "kitna", "paisa",
 		"rupay", "jana", "jaana", "cheeni", "kam ", "meetha", "kar do", "kardo",
 		"batao", "help", "madad", "kaise", "kya bolu", "hindi", "samajh", "uh", "umm",
-		"kidhar", "kaha", "kahan", "rasta", "raasta",
+		"kidhar", "kaha", "kahan", "rasta", "raasta", "mera naam", "maine", "banaya", "kaam", "matlab",
 	}
 
 	needsHelp := text == "" || len(strings.Fields(text)) <= 1 || reqData.HesitationMs > 2600 || containsAny(lower, hinglishTriggers)
+
+	if reqData.SceneID == "office" {
+		if needsHelp {
+			if reqData.Step == 0 {
+				return TurnResponse{
+					Mode:             "tutor",
+					TutorHindi:       "Ghabra mat! Interviewer ke saamne apna introduction aur project confidence se aise bolo:",
+					SuggestedEnglish: "Hi, I am a computer science student, and I built an AI speaking app to help learners practice English.",
+					WordByWord: []WordHint{
+						{Phrase: "I am a ... student", Meaning: "Main ... ka student hoon"},
+						{Phrase: "and I built", Meaning: "aur maine banaya hai"},
+						{Phrase: "to help learners practice", Meaning: "taaki learners practice kar sakein"},
+					},
+					NextStep: 0,
+					Engine:   "local",
+				}
+			}
+			return TurnResponse{
+				Mode:             "tutor",
+				TutorHindi:       "Bahut badhiya! Ab apna role aur challenge clearly samjhane ke liye yeh line bolo:",
+				SuggestedEnglish: "I worked on the backend and interface, and my main challenge was keeping voice responses fast.",
+				WordByWord: []WordHint{
+					{Phrase: "I worked on", Meaning: "Maine ... par kaam kiya"},
+					{Phrase: "my main challenge was", Meaning: "meri sabse badi chunauti thi"},
+					{Phrase: "keeping responses fast", Meaning: "jawab jaldi aur smooth rakhna"},
+				},
+				NextStep: 1,
+				Engine:   "local",
+			}
+		}
+
+		if reqData.Step == 0 {
+			return TurnResponse{
+				Mode:     "npc",
+				NpcReply: "That sounds like a really useful project! Which part did you build yourself, and what was your biggest challenge?",
+				NextStep: 1,
+				Engine:   "local",
+			}
+		}
+		return TurnResponse{
+			Mode:      "npc",
+			NpcReply:  "Great explanation — you explained that very clearly! Thank you for coming in today, we will be in touch soon.",
+			NextStep:  2,
+			Completed: true,
+			Engine:    "local",
+		}
+	}
 
 	if reqData.SceneID == "park" {
 		if needsHelp {

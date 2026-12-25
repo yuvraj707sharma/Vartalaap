@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Briefcase,
   CheckCircle2,
   Coffee,
   HelpCircle,
@@ -12,10 +13,12 @@ import {
 } from 'lucide-react';
 import SceneStageVisual from './SceneStageVisual.jsx';
 
+const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
+
 async function playVoice(text, role, languageCode, onStart, onEnd) {
   onStart?.();
   try {
-    const res = await fetch('/api/tts', {
+    const res = await fetch(`${API_BASE}/api/tts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, role, languageCode }),
@@ -110,7 +113,7 @@ export default function ConversationScene({ location, onBack, onComplete }) {
       setStatusNote('Listening & checking...');
 
       try {
-        const res = await fetch('/api/turn', {
+        const res = await fetch(`${API_BASE}/api/turn`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -202,7 +205,7 @@ export default function ConversationScene({ location, onBack, onComplete }) {
             if (blob.size > 800) {
               const form = new FormData();
               form.append('file', blob, 'speech.webm');
-              const sttRes = await fetch('/api/stt', { method: 'POST', body: form });
+              const sttRes = await fetch(`${API_BASE}/api/stt`, { method: 'POST', body: form });
               const sttData = await sttRes.json();
               if (sttData?.transcript) {
                 finalTranscript = sttData.transcript;
@@ -272,6 +275,7 @@ export default function ConversationScene({ location, onBack, onComplete }) {
   };
 
   const isCafe = location.id === 'cafe';
+  const isOffice = location.id === 'office';
 
   return (
     <div className="scene-overlay">
@@ -284,7 +288,7 @@ export default function ConversationScene({ location, onBack, onComplete }) {
 
           <div className="scene-header__title">
             <span className="scene-badge" style={{ '--accent': location.accent }}>
-              {isCafe ? <Coffee size={14} /> : <Trees size={14} />}
+              {isCafe ? <Coffee size={14} /> : isOffice ? <Briefcase size={14} /> : <Trees size={14} />}
               {location.title}
             </span>
             <small>Task: {location.goal}</small>

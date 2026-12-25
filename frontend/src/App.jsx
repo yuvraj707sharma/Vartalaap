@@ -77,7 +77,7 @@ export default function App() {
 
     if (
       !nudgedThisSessionRef.current &&
-      profile.completedIds.length >= LOCATIONS.length
+      profile.completedIds.length >= 2
     ) {
       nudgedThisSessionRef.current = true;
       setTimeout(() => setShowRealLifeNudge(true), 450);
@@ -128,7 +128,7 @@ export default function App() {
 
       {!activeLocation && !showTour && !showRealLifeNudge && (
         <div className="map-prompt-pill">
-          Click <b>Chai &amp; Café</b> or <b>City Park</b> to start speaking
+          Click <b>Chai &amp; Café</b>, <b>IT Office</b>, or <b>City Park</b> to start speaking
         </div>
       )}
 
