@@ -1559,7 +1559,7 @@ func handleTranslate(w http.ResponseWriter, r *http.Request) {
 func extractTextFromDocZip(rawZip []byte) string {
 	zr, err := zip.NewReader(bytes.NewReader(rawZip), int64(len(rawZip)))
 	if err != nil {
-		return strings.TrimSpace(string(rawZip))
+		return ""
 	}
 	var mdText, fallbackText string
 	for _, f := range zr.File {
@@ -1693,22 +1693,41 @@ func handleDocParse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. Fetch parsed ZIP results directly from Sarvam Document AI
-	rReq, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/doc-ai/v1/job/%s/results", sarvamBaseURL, startJob.JobID), nil)
-	rReq.Header.Set("api-subscription-key", key)
-	rResp, err := httpClient.Do(rReq)
+	// 3. Get presigned download URL and unzip parsed markdown output in memory
+	dlReq, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/doc-ai/v1/job/%s/download-url", sarvamBaseURL, startJob.JobID), nil)
+	dlReq.Header.Set("api-subscription-key", key)
+	dlResp, err := httpClient.Do(dlReq)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	rawResults, _ := io.ReadAll(rResp.Body)
-	rResp.Body.Close()
-	if rResp.StatusCode >= 300 {
-		writeJSON(w, rResp.StatusCode, map[string]string{"error": string(rawResults)})
+	dlRaw, _ := io.ReadAll(dlResp.Body)
+	dlResp.Body.Close()
+	if dlResp.StatusCode >= 300 {
+		writeJSON(w, dlResp.StatusCode, map[string]string{"error": string(dlRaw)})
+		return
+	}
+	var dlInfo struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(dlRaw, &dlInfo); err != nil || dlInfo.URL == "" {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "missing Document AI download url"})
 		return
 	}
 
-	extracted := extractTextFromDocZip(rawResults)
+	zipResp, err := httpClient.Get(dlInfo.URL)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	rawZip, _ := io.ReadAll(io.LimitReader(zipResp.Body, 8<<20))
+	zipResp.Body.Close()
+	if zipResp.StatusCode >= 300 {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("download error %d", zipResp.StatusCode)})
+		return
+	}
+
+	extracted := extractTextFromDocZip(rawZip)
 	if len(extracted) > 2200 {
 		extracted = extracted[:2200]
 	}
