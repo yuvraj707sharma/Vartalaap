@@ -487,16 +487,42 @@ func sceneBrief(sceneID, twist string) string {
 }
 
 var hinglishKeywords = []string{
-	"bhai", "bhaiya", "ek ", "dena", "chahiye", "mujhe", "kitna", "paisa",
-	"rupay", "jana", "jaana", "cheeni", "kam ", "meetha", "kar do", "kardo",
-	"batao", "help", "madad", "kaise", "kya bolu", "hindi", "samajh", "uh", "umm",
-	"kidhar", "kaha", "kahan", "rasta", "raasta", "mera naam", "maine", "banaya", "kaam", "matlab",
+	"bhai", "bhaiya", "ek", "dena", "chahiye", "mujhe", "kitna", "paisa",
+	"rupay", "jana", "jaana", "cheeni", "kam", "meetha", "kardo",
+	"batao", "madad", "kaise", "samajh", "uh", "umm", "uhh", "ummm",
+	"kidhar", "kaha", "kahan", "rasta", "raasta", "maine", "banaya", "kaam", "matlab",
 	"haan", "nahi", "kya", "acha", "achha", "bolo", "bolu", "karna",
+}
+
+var hinglishPhrases = []string{
+	"kar do", "kya bolu", "mera naam",
+}
+
+func containsWholeToken(text string, words []string, phrases []string) bool {
+	lower := strings.ToLower(text)
+	for _, p := range phrases {
+		if strings.Contains(lower, p) {
+			return true
+		}
+	}
+	tokens := strings.FieldsFunc(lower, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	})
+	tokenSet := make(map[string]struct{}, len(tokens))
+	for _, tok := range tokens {
+		tokenSet[tok] = struct{}{}
+	}
+	for _, w := range words {
+		if _, ok := tokenSet[w]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func isStuckOrHinglish(text string, hesitationMs int) bool {
 	trimmed := strings.TrimSpace(text)
-	return trimmed == "" || len(strings.Fields(trimmed)) <= 1 || hesitationMs > 2500 || containsAny(strings.ToLower(trimmed), hinglishKeywords)
+	return trimmed == "" || len(strings.Fields(trimmed)) <= 1 || hesitationMs > 2500 || containsWholeToken(trimmed, hinglishKeywords, hinglishPhrases)
 }
 
 func extractJSONObject(raw string) string {
@@ -805,13 +831,7 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 }
 
 func containsAny(text string, words []string) bool {
-	lower := strings.ToLower(text)
-	for _, w := range words {
-		if strings.Contains(lower, w) {
-			return true
-		}
-	}
-	return false
+	return containsWholeToken(text, words, nil)
 }
 
 func pickVariant(seed int64, step int, items []string) string {
