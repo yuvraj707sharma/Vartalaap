@@ -19,7 +19,14 @@ import {
 } from 'lucide-react';
 import SceneStageVisual from './SceneStageVisual.jsx';
 
-import { playAudioBase64, playVoice, stopVoice, unlockVoiceAudio } from '../utils/voice.js';
+import {
+  createStreamingMp3Player,
+  playAudioBase64,
+  playVoice,
+  stopVoice,
+  unlockVoiceAudio,
+} from '../utils/voice.js';
+import { RealtimeVoiceClient } from '../utils/realtimeVoice.js';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
@@ -52,6 +59,12 @@ export default function ConversationScene({
   const recordStartRef = useRef(0);
   const messagesEndRef = useRef(null);
   const completedSentRef = useRef(false);
+  const rtClientRef = useRef(null);
+  const wsStreamRef = useRef(null);
+  const wsStreamingActiveRef = useRef(false);
+  const wsPartialRef = useRef('');
+  const streamPlayerRef = useRef(null);
+  const wsCallbacksRef = useRef({});
 
   const playServerOrFetchVoice = useCallback(
     (text, role, lang, inlineData) => {
@@ -106,7 +119,7 @@ export default function ConversationScene({
   }, [messages, hintText, tutorPopup, reportCard]);
 
   const applyTurnResponse = useCallback(
-    (data) => {
+    (data, { skipAudio = false } = {}) => {
       if (data.mode === 'hint') {
         setHintText(data.hintText || 'Try speaking one simple polite English sentence.');
         setHelpLevel(data.nextHelpLevel ?? 1);
@@ -121,7 +134,7 @@ export default function ConversationScene({
           wordByWord: data.wordByWord || [],
         });
         setStatusNote('Hindi Coach is helping — listen, then say it again without help!');
-        if (data.tutorHindi) {
+        if (!skipAudio && data.tutorHindi) {
           playServerOrFetchVoice(data.tutorHindi, 'tutor', 'hi-IN', data);
         }
       } else {
@@ -136,7 +149,9 @@ export default function ConversationScene({
           { role: 'npc', text: reply, isSurprise: Boolean(data.isSurprise) },
         ]);
         setStep(data.nextStep ?? step + 1);
-        playServerOrFetchVoice(reply, 'npc', 'en-IN', data);
+        if (!skipAudio) {
+          playServerOrFetchVoice(reply, 'npc', 'en-IN', data);
+        }
 
         if (data.completed && !completedSentRef.current) {
           completedSentRef.current = true;
@@ -153,6 +168,63 @@ export default function ConversationScene({
     },
     [location.id, onComplete, playServerOrFetchVoice, step]
   );
+
+  wsCallbacksRef.current = {
+    onPartial: (text) => {
+      wsPartialRef.current = text;
+      if (text) setStatusNote(`Hearing: "${text}"`);
+    },
+    onUserTranscript: (text) => {
+      const cleaned = (text || '').trim();
+      if (cleaned) {
+        setMessages((prev) => [...prev, { role: 'user', text: cleaned }]);
+      }
+    },
+    onTurnResult: (data) => {
+      setIsThinking(false);
+      applyTurnResponse(data, { skipAudio: true });
+      const role = data.mode === 'tutor' ? 'tutor' : 'npc';
+      const lang = role === 'tutor' ? 'hi-IN' : 'en-IN';
+      const text = role === 'tutor' ? data.tutorHindi : data.npcReply;
+      if (text) {
+        streamPlayerRef.current = createStreamingMp3Player({
+          fallbackText: text,
+          role,
+          languageCode: lang,
+          onStart: () => {
+            if (role === 'npc') setIsSpeakingNpc(true);
+          },
+          onEnd: () => {
+            if (role === 'npc') setIsSpeakingNpc(false);
+          },
+        });
+      }
+    },
+    onAudioChunk: (b64) => {
+      streamPlayerRef.current?.pushChunk(b64);
+    },
+    onAudioDone: () => {
+      streamPlayerRef.current?.finish();
+      streamPlayerRef.current = null;
+    },
+  };
+
+  useEffect(() => {
+    const client = new RealtimeVoiceClient({
+      onPartial: (t) => wsCallbacksRef.current.onPartial?.(t),
+      onUserTranscript: (t) => wsCallbacksRef.current.onUserTranscript?.(t),
+      onTurnResult: (d) => wsCallbacksRef.current.onTurnResult?.(d),
+      onAudioStart: () => {},
+      onAudioChunk: (c) => wsCallbacksRef.current.onAudioChunk?.(c),
+      onAudioDone: () => wsCallbacksRef.current.onAudioDone?.(),
+    });
+    client.connect();
+    rtClientRef.current = client;
+    return () => {
+      client.dispose();
+      rtClientRef.current = null;
+    };
+  }, []);
 
   const submitTurn = useCallback(
     async (spokenText, hesitationMs = 0, overrideHelpLevel = helpLevel) => {
@@ -268,10 +340,14 @@ export default function ConversationScene({
   const startRecording = useCallback(async () => {
     if (isRecording || isThinking || completed) return;
     stopVoice();
+    rtClientRef.current?.cancel();
+    streamPlayerRef.current = null;
     setIsSpeakingNpc(false);
     unlockVoiceAudio();
     recordStartRef.current = performance.now();
     speechTranscriptRef.current = '';
+    wsPartialRef.current = '';
+    wsStreamingActiveRef.current = false;
 
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRec) {
@@ -297,6 +373,18 @@ export default function ConversationScene({
     if (navigator.mediaDevices?.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (rtClientRef.current?.isConnected() && rtClientRef.current.startStreamingMic(stream, location.id)) {
+          wsStreamRef.current = stream;
+          wsStreamingActiveRef.current = true;
+          setIsRecording(true);
+          setStatusNote(
+            mustRepeatSolo
+              ? 'Solo attempt — streaming live...'
+              : 'Streaming live... release when finished'
+          );
+          return;
+        }
+
         let recorder;
         try {
           recorder = new MediaRecorder(stream, { audioBitsPerSecond: 16000 });
@@ -330,7 +418,7 @@ export default function ConversationScene({
     }
 
     setStatusNote('Mic unavailable — tap Hint / Hindi Coach if testing without a mic!');
-  }, [completed, isRecording, isThinking, mustRepeatSolo, submitVoiceTurn]);
+  }, [completed, isRecording, isThinking, location.id, mustRepeatSolo, submitVoiceTurn]);
 
   const stopRecording = useCallback(() => {
     if (!isRecording) return;
@@ -340,6 +428,37 @@ export default function ConversationScene({
     } catch {
       // Ignore
     }
+
+    if (wsStreamingActiveRef.current) {
+      wsStreamingActiveRef.current = false;
+      try {
+        wsStreamRef.current?.getTracks().forEach((t) => t.stop());
+      } catch {
+        // ignore
+      }
+      wsStreamRef.current = null;
+
+      const durationMs = Math.round(performance.now() - recordStartRef.current);
+      const fallback = (wsPartialRef.current || speechTranscriptRef.current || '').trim();
+      const hesitationMs = !fallback && durationMs > 900 ? 3000 : 0;
+      const sent = rtClientRef.current?.finishTurn({
+        sceneId: location.id,
+        history: messages,
+        fallbackTranscript: fallback,
+        hesitationMs,
+        step,
+        helpLevel,
+        mustRepeatSolo,
+        twistPrompt: location.twistPrompt,
+        sessionSeed: location.sessionSeed,
+      });
+      if (sent) {
+        setIsThinking(true);
+        setStatusNote('Replying live...');
+        return;
+      }
+    }
+
     try {
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
@@ -347,7 +466,16 @@ export default function ConversationScene({
     } catch {
       // Ignore
     }
-  }, [isRecording]);
+  }, [
+    helpLevel,
+    isRecording,
+    location.id,
+    location.sessionSeed,
+    location.twistPrompt,
+    messages,
+    mustRepeatSolo,
+    step,
+  ]);
 
   useEffect(() => {
     const onKeyDown = (e) => {

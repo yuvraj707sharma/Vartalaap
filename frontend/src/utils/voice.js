@@ -273,3 +273,145 @@ export async function playVoice({
   if (seq !== playSeq) return { engine: 'cancelled' };
   return playBrowserSpeech(text, role, languageCode, null, onEnd, fallbackReason);
 }
+
+/**
+ * Progressive MP3 chunk player: plays streamed Sarvam audio_chunk frames
+ * via MediaSource on browsers supporting audio/mpeg MSE, or joins chunks cleanly on finish.
+ */
+export function createStreamingMp3Player({ fallbackText = '', role = 'npc', languageCode = 'en-IN', onStart, onEnd } = {}) {
+  stopVoice();
+  const seq = playSeq;
+  const fallbackChunks = [];
+  let started = false;
+  let finished = false;
+  let mediaSource = null;
+  let sourceBuffer = null;
+  const queue = [];
+  let mseFailed = false;
+
+  const canUseMSE =
+    typeof MediaSource !== 'undefined' &&
+    typeof MediaSource.isTypeSupported === 'function' &&
+    MediaSource.isTypeSupported('audio/mpeg');
+
+  let audio = null;
+  let objectUrl = null;
+
+  const decodeChunk = (b64) => {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  };
+
+  const flushQueue = () => {
+    if (!sourceBuffer || sourceBuffer.updating || mseFailed) return;
+    if (queue.length > 0) {
+      try {
+        sourceBuffer.appendBuffer(queue.shift());
+      } catch {
+        mseFailed = true;
+      }
+      return;
+    }
+    if (finished && mediaSource && mediaSource.readyState === 'open') {
+      try {
+        mediaSource.endOfStream();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  if (canUseMSE) {
+    mediaSource = new MediaSource();
+    audio = getSharedAudio();
+    if (audio) {
+      objectUrl = URL.createObjectURL(mediaSource);
+      currentBlobUrl = objectUrl;
+      audio.onended = () => {
+        if (seq === playSeq) onEnd?.();
+      };
+      audio.onerror = () => {
+        if (seq === playSeq) onEnd?.();
+      };
+      mediaSource.addEventListener('sourceopen', () => {
+        if (seq !== playSeq) return;
+        try {
+          sourceBuffer = mediaSource.addSourceBuffer('audio/mpeg');
+          sourceBuffer.addEventListener('updateend', flushQueue);
+          flushQueue();
+        } catch {
+          mseFailed = true;
+        }
+      });
+      audio.src = objectUrl;
+    }
+  }
+
+  return {
+    pushChunk(b64) {
+      if (!b64 || seq !== playSeq) return;
+      const bytes = decodeChunk(b64);
+      fallbackChunks.push(bytes);
+
+      if (!started) {
+        started = true;
+        onStart?.();
+        if (audio && canUseMSE && !mseFailed) {
+          audio.play().catch(() => {
+            mseFailed = true;
+          });
+        }
+      }
+
+      if (canUseMSE && !mseFailed) {
+        queue.push(bytes);
+        flushQueue();
+      }
+    },
+    finish() {
+      if (seq !== playSeq) return;
+      finished = true;
+      if (canUseMSE && !mseFailed) {
+        flushQueue();
+        return;
+      }
+      if (fallbackChunks.length === 0) {
+        if (fallbackText) {
+          playBrowserSpeech(fallbackText, role, languageCode, onStart, onEnd, 'empty_stream');
+        } else {
+          onEnd?.();
+        }
+        return;
+      }
+      const total = fallbackChunks.reduce((acc, c) => acc + c.length, 0);
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (const c of fallbackChunks) {
+        merged.set(c, offset);
+        offset += c.length;
+      }
+      const blob = new Blob([merged], { type: 'audio/mpeg' });
+      const url = URL.createObjectURL(blob);
+      currentBlobUrl = url;
+      const targetAudio = getSharedAudio();
+      if (!targetAudio) {
+        onEnd?.();
+        return;
+      }
+      targetAudio.onended = () => onEnd?.();
+      targetAudio.onerror = () => onEnd?.();
+      targetAudio.src = url;
+      targetAudio.play().catch(() => {
+        if (fallbackText) {
+          playBrowserSpeech(fallbackText, role, languageCode, null, onEnd, 'stream_play_blocked');
+        } else {
+          onEnd?.();
+        }
+      });
+    },
+  };
+}

@@ -93,11 +93,9 @@ type TTSRequest struct {
 
 var httpClient = buildHTTPClient()
 
-func buildHTTPClient() *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.MaxIdleConns = 40
-	transport.MaxIdleConnsPerHost = 20
-	transport.IdleConnTimeout = 90 * time.Second
+func buildAndroidSafeNetwork() (func(ctx context.Context, network, address string) (net.Conn, error), *tls.Config) {
+	var dialFn func(ctx context.Context, network, address string) (net.Conn, error)
+	var tlsCfg *tls.Config
 
 	if _, err := os.Stat("/etc/resolv.conf"); err != nil {
 		resolver := &net.Resolver{
@@ -108,7 +106,7 @@ func buildHTTPClient() *http.Client {
 			},
 		}
 		dialer := &net.Dialer{Timeout: 10 * time.Second, Resolver: resolver}
-		transport.DialContext = dialer.DialContext
+		dialFn = dialer.DialContext
 	}
 
 	if _, err := os.Stat("/system/etc/security/cacerts"); err == nil {
@@ -125,8 +123,25 @@ func buildHTTPClient() *http.Client {
 					pool.AppendCertsFromPEM(pemBytes)
 				}
 			}
-			transport.TLSClientConfig = &tls.Config{RootCAs: pool}
+			tlsCfg = &tls.Config{RootCAs: pool}
 		}
+	}
+
+	return dialFn, tlsCfg
+}
+
+func buildHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 40
+	transport.MaxIdleConnsPerHost = 20
+	transport.IdleConnTimeout = 90 * time.Second
+
+	dialFn, tlsCfg := buildAndroidSafeNetwork()
+	if dialFn != nil {
+		transport.DialContext = dialFn
+	}
+	if tlsCfg != nil {
+		transport.TLSClientConfig = tlsCfg
 	}
 
 	return &http.Client{Timeout: 28 * time.Second, Transport: transport}
@@ -1207,6 +1222,7 @@ func main() {
 	mux.HandleFunc("/api/turn", handleTurn)
 	mux.HandleFunc("/api/voice-turn", handleVoiceTurn)
 	mux.HandleFunc("/api/tts", handleTTS)
+	mux.HandleFunc("/api/ws", handleRealtimeWS)
 
 	log.Printf("Vartalaap Go server listening on :%s (sarvam=%v)", port, sarvamKey() != "")
 	if err := http.ListenAndServe(":"+port, corsMiddleware(mux)); err != nil {
