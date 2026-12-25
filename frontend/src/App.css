@@ -1365,11 +1365,11 @@
 @media (max-width: 860px) {
   .scene-body {
     grid-template-columns: 1fr;
-    grid-template-rows: 245px 1fr;
+    grid-template-rows: clamp(165px, 24dvh, 215px) 1fr;
   }
 
   .scene-diorama-pane {
-    min-height: 245px;
+    min-height: 165px;
     border-right: 0;
     border-bottom: 1px solid rgba(38, 34, 30, 0.1);
   }
@@ -1377,28 +1377,85 @@
 
 @media (max-width: 640px) {
   .floating-hud {
-    top: auto;
-    bottom: max(54px, calc(env(safe-area-inset-bottom) + 48px));
+    top: max(10px, env(safe-area-inset-top));
+    gap: 6px;
+    max-width: calc(100vw - 16px);
+  }
+
+  .hud-pill {
+    padding: 7px 11px;
+    font-size: 12px;
   }
 
   .svg-map-viewport {
     overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
     display: flex;
     align-items: center;
   }
 
   .svg-map-stage {
-    width: max(100vw, calc(82dvh * 16 / 9));
+    width: max(100vw, calc(66dvh * 16 / 9));
     flex-shrink: 0;
+  }
+
+  .hotspot-tag {
+    font-size: 12px;
+    padding: 5px 11px;
+    min-height: 28px;
   }
 
   .map-prompt-pill {
     font-size: 12px;
-    padding: 8px 13px;
+    padding: 8px 14px;
+    max-width: calc(100vw - 24px);
+    white-space: normal;
+    text-align: center;
+  }
+
+  .studio-viewport {
+    justify-content: flex-start;
+    padding: 96px 16px 36px;
+  }
+
+  .studio-header-copy h2 {
+    font-size: 22px;
+  }
+
+  .scene-overlay {
+    padding: 0;
   }
 
   .scene-shell {
-    height: 94dvh;
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
+  }
+
+  .scene-header {
+    padding: max(10px, env(safe-area-inset-top)) 12px 10px;
+    gap: 8px;
+  }
+
+  .scene-header__title small {
+    display: none;
+  }
+
+  .diorama-overlay-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .scene-chat-pane {
+    padding: 12px;
+  }
+
+  .scene-controls {
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
 
   .controls-row {
@@ -1407,6 +1464,9 @@
 
   .mic-hold-btn {
     width: 100%;
+    min-height: 54px;
+    touch-action: none;
+    -webkit-touch-callout: none;
   }
 }
 

@@ -7,8 +7,8 @@ import AnimatedGuideOverlay from './components/AnimatedGuideOverlay.jsx';
 import ConversationScene from './components/ConversationScene.jsx';
 import SavedPhrasesModal from './components/SavedPhrasesModal.jsx';
 import RealLifeChallengeModal from './components/RealLifeChallengeModal.jsx';
-import { SKILLS, createSessionScenario } from './scene/locations.js';
-import { unlockVoiceAudio } from './utils/voice.js';
+import { JAIPUR_LOCATIONS, SKILLS, STUDIO_LOCATIONS, createSessionScenario } from './scene/locations.js';
+import { prefetchVoice, unlockVoiceAudio } from './utils/voice.js';
 import './App.css';
 
 const STORAGE_KEY = 'vartalaap_profile_v2';
@@ -69,7 +69,23 @@ export default function App() {
     return () => clearInterval(interval);
   }, [activeLocation, profile.completedIds.length]);
 
+  useEffect(() => {
+    const locs = isStudioCity ? STUDIO_LOCATIONS : JAIPUR_LOCATIONS;
+    const timer = setTimeout(() => {
+      locs.forEach((loc) => {
+        prefetchVoice({
+          text: loc.greeting,
+          role: 'npc',
+          languageCode: 'en-IN',
+          sceneId: loc.id,
+        });
+      });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [isStudioCity]);
+
   const handleSelectSkill = (skill) => {
+    unlockVoiceAudio();
     setShowSkillPicker(false);
     if (!profile.seenGuide) {
       setShowGuide(true);

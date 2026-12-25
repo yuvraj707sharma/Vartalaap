@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Sparkles } from 'lucide-react';
 import { JAIPUR_LOCATIONS, PREVIEW_PINS } from '../scene/locations.js';
 
@@ -6,6 +6,13 @@ export default function CityMapStage({ completedIds, onOpenLocation }) {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [zoomTarget, setZoomTarget] = useState(null);
   const [toast, setToast] = useState(null);
+  const viewportRef = useRef(null);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    el.scrollLeft = Math.round((el.scrollWidth - el.clientWidth) * 0.44);
+  }, []);
 
   const handleMouseMove = (e) => {
     if (window.innerWidth < 768) return;
@@ -45,6 +52,7 @@ export default function CityMapStage({ completedIds, onOpenLocation }) {
 
   return (
     <div
+      ref={viewportRef}
       className="svg-map-viewport"
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}

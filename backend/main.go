@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -47,19 +48,22 @@ type ReportCard struct {
 }
 
 type TurnRequest struct {
-	SceneID        string    `json:"sceneId"`
-	History        []Message `json:"history"`
-	UserText       string    `json:"userText"`
-	HesitationMs   int       `json:"hesitationMs"`
-	Step           int       `json:"step"`
-	HelpLevel      int       `json:"helpLevel"`      // 0 = none, 1 = hint shown, 2 = full coach shown
-	MustRepeatSolo bool      `json:"mustRepeatSolo"` // true when user must repeat without seeing coach text
-	TwistPrompt    string    `json:"twistPrompt"`    // randomized surprise for this session
-	SessionSeed    int64     `json:"sessionSeed"`
+	SceneID            string    `json:"sceneId"`
+	History            []Message `json:"history"`
+	UserText           string    `json:"userText"`
+	FallbackTranscript string    `json:"fallbackTranscript,omitempty"`
+	HesitationMs       int       `json:"hesitationMs"`
+	Step               int       `json:"step"`
+	HelpLevel          int       `json:"helpLevel"`      // 0 = none, 1 = hint shown, 2 = full coach shown
+	MustRepeatSolo     bool      `json:"mustRepeatSolo"` // true when user must repeat without seeing coach text
+	TwistPrompt        string    `json:"twistPrompt"`    // randomized surprise for this session
+	SessionSeed        int64     `json:"sessionSeed"`
+	IncludeAudio       bool      `json:"includeAudio,omitempty"`
 }
 
 type TurnResponse struct {
 	Mode             string      `json:"mode"` // "npc", "hint", or "tutor"
+	Transcript       string      `json:"transcript,omitempty"`
 	NpcReply         string      `json:"npcReply,omitempty"`
 	HintText         string      `json:"hintText,omitempty"`
 	TutorHindi       string      `json:"tutorHindi,omitempty"`
@@ -72,6 +76,12 @@ type TurnResponse struct {
 	Completed        bool        `json:"completed"`
 	ReportCard       *ReportCard `json:"reportCard,omitempty"`
 	Engine           string      `json:"engine"` // "sarvam" or "local"
+	AudioBase64      string      `json:"audioBase64,omitempty"`
+	AudioFormat      string      `json:"audioFormat,omitempty"`
+	AudioMimeType    string      `json:"audioMimeType,omitempty"`
+	AudioSpeaker     string      `json:"audioSpeaker,omitempty"`
+	AudioModel       string      `json:"audioModel,omitempty"`
+	LatencyMs        int64       `json:"latencyMs,omitempty"`
 }
 
 type TTSRequest struct {
@@ -85,6 +95,9 @@ var httpClient = buildHTTPClient()
 
 func buildHTTPClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 40
+	transport.MaxIdleConnsPerHost = 20
+	transport.IdleConnTimeout = 90 * time.Second
 
 	if _, err := os.Stat("/etc/resolv.conf"); err != nil {
 		resolver := &net.Resolver{
@@ -173,6 +186,51 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func transcribeSarvamAudio(key string, audioBytes []byte, filename string) (string, string, error) {
+	if filename == "" {
+		filename = "speech.webm"
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", filename)
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := part.Write(audioBytes); err != nil {
+		return "", "", err
+	}
+	_ = writer.WriteField("model", "saaras:v4")
+	_ = writer.WriteField("mode", "codemix")
+	_ = writer.Close()
+
+	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/speech-to-text", &body)
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("api-subscription-key", key)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return "", "", fmt.Errorf("stt status %d: %s", resp.StatusCode, string(raw))
+	}
+
+	var parsed struct {
+		Transcript   string `json:"transcript"`
+		LanguageCode string `json:"language_code"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", "", err
+	}
+	return strings.TrimSpace(parsed.Transcript), parsed.LanguageCode, nil
+}
+
 func handleSTT(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -200,47 +258,22 @@ func handleSTT(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", header.Filename)
+	audioBytes, err := io.ReadAll(file)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	if _, err := io.Copy(part, file); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	_ = writer.WriteField("model", "saaras:v4")
-	_ = writer.WriteField("mode", "codemix")
-	_ = writer.Close()
 
-	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/speech-to-text", &body)
+	transcript, langCode, err := transcribeSarvamAudio(key, audioBytes, header.Filename)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	req.Header.Set("api-subscription-key", key)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
+		log.Printf("Sarvam STT failed: %v", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	defer resp.Body.Close()
 
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		writeJSON(w, resp.StatusCode, map[string]string{"error": string(raw)})
-		return
-	}
-
-	var parsed map[string]any
-	_ = json.Unmarshal(raw, &parsed)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"transcript":   parsed["transcript"],
-		"languageCode": parsed["language_code"],
+		"transcript":   transcript,
+		"languageCode": langCode,
 		"engine":       "sarvam",
 	})
 }
@@ -407,120 +440,84 @@ func sceneContextLabel(sceneID string) string {
 	}
 }
 
-func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
-	needsCoach, _ := checkPrismFluency(key, reqData.SceneID, reqData.UserText, reqData.HesitationMs)
-	if isStuckOrHinglish(reqData.UserText, reqData.HesitationMs) {
-		needsCoach = true
-	}
-
-	twist := reqData.TwistPrompt
-	if twist == "" {
-		twist = "Sorry, we just ran out of cold coffee — would you like iced tea or a hot cappuccino instead?"
-	}
-	brief := sceneBrief(reqData.SceneID, twist)
-	ctxLabel := sceneContextLabel(reqData.SceneID)
-
-	lastNpc := ""
-	for i := len(reqData.History) - 1; i >= 0; i-- {
-		if reqData.History[i].Role == "npc" {
-			lastNpc = reqData.History[i].Text
-			break
-		}
-	}
-
-	msgs := []map[string]string{}
-	for _, h := range reqData.History {
-		role := "user"
-		if h.Role == "npc" {
-			role = "assistant"
-		}
-		msgs = append(msgs, map[string]string{"role": role, "content": h.Text})
-	}
-	userPrompt := strings.TrimSpace(reqData.UserText)
-	if userPrompt == "" {
-		userPrompt = "[Learner hesitated or clicked Help]"
-	}
-
-	// Track B1: Gentle Hint (no full answer spoiled)
-	if needsCoach && reqData.HelpLevel == 0 {
-		sys := fmt.Sprintf(`You are an English speaking tutor helping an Indian student practice %s.
+func runSarvamHint(key, ctxLabel, lastNpc, userPrompt string, step int) (*TurnResponse, error) {
+	sys := fmt.Sprintf(`You are an English speaking tutor helping an Indian student practice %s.
 The other person just asked: %q.
 The student hesitated or spoke Hindi/Hinglish: %q.
 Give ONE short, encouraging hint in simple Hinglish/English telling the student HOW to start their reply without giving away the full sentence.
 Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, lastNpc, userPrompt)
-		fullMsgs := []map[string]string{
-			{"role": "system", "content": sys},
-			{"role": "user", "content": userPrompt},
-		}
-
-		rawContent, err := callSarvamChat(key, fullMsgs, 220)
-		if err != nil {
-			return nil, err
-		}
-		var parsed struct {
-			HintText string `json:"hintText"`
-		}
-		if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || strings.TrimSpace(parsed.HintText) == "" {
-			if strings.TrimSpace(rawContent) == "" {
-				return nil, fmt.Errorf("empty hint content")
-			}
-			parsed.HintText = strings.TrimSpace(rawContent)
-		}
-		return &TurnResponse{
-			Mode:          "hint",
-			HintText:      parsed.HintText,
-			NextHelpLevel: 1,
-			NextStep:      reqData.Step,
-			Engine:        "sarvam",
-		}, nil
+	fullMsgs := []map[string]string{
+		{"role": "system", "content": sys},
+		{"role": "user", "content": userPrompt},
 	}
 
-	// Track B2: Warm Hindi Coach + Word-by-Word + Solo Repeat
-	if needsCoach {
-		sys := fmt.Sprintf(`You are a warm, friendly Hindi-speaking English Coach helping an Indian student practice %s.
+	rawContent, err := callSarvamChat(key, fullMsgs, 140)
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		HintText string `json:"hintText"`
+	}
+	if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || strings.TrimSpace(parsed.HintText) == "" {
+		if strings.TrimSpace(rawContent) == "" {
+			return nil, fmt.Errorf("empty hint content")
+		}
+		parsed.HintText = strings.TrimSpace(rawContent)
+	}
+	return &TurnResponse{
+		Mode:          "hint",
+		HintText:      parsed.HintText,
+		NextHelpLevel: 1,
+		NextStep:      step,
+		Engine:        "sarvam",
+	}, nil
+}
+
+func runSarvamTutor(key, ctxLabel, lastNpc, userPrompt string, step int) (*TurnResponse, error) {
+	sys := fmt.Sprintf(`You are a warm, friendly Hindi-speaking English Coach helping an Indian student practice %s.
 The other person just asked: %q.
 The student is stuck or spoke Hinglish: %q.
-Reassure the student in casual Hindi (written in Roman Hinglish like "Sunn, ghabra mat! Isko English me aise bolenge..."), give ONE natural English reply that the STUDENT should say next, and break it into 3 simple phrase-to-Hindi pairs.
+Reassure the student in 1-2 short lines of casual Hindi (Roman Hinglish like "Sunn, ghabra mat! Isko English me aise bolenge..."), give ONE natural English reply for them to say next, and 3 concise phrase-to-Hindi pairs.
 Return ONLY valid JSON:
 {"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, ctxLabel, lastNpc, userPrompt)
-		fullMsgs := []map[string]string{
-			{"role": "system", "content": sys},
-			{"role": "user", "content": userPrompt},
-		}
-
-		rawContent, err := callSarvamChat(key, fullMsgs, 420)
-		if err != nil {
-			return nil, err
-		}
-		var parsed struct {
-			TutorHindi       string     `json:"tutorHindi"`
-			SuggestedEnglish string     `json:"suggestedEnglish"`
-			WordByWord       []WordHint `json:"wordByWord"`
-		}
-		if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || parsed.SuggestedEnglish == "" {
-			return nil, fmt.Errorf("invalid tutor json: %s", rawContent)
-		}
-		return &TurnResponse{
-			Mode:             "tutor",
-			TutorHindi:       parsed.TutorHindi,
-			SuggestedEnglish: parsed.SuggestedEnglish,
-			WordByWord:       parsed.WordByWord,
-			MustRepeatSolo:   true,
-			NextHelpLevel:    2,
-			NextStep:         reqData.Step,
-			Engine:           "sarvam",
-		}, nil
+	fullMsgs := []map[string]string{
+		{"role": "system", "content": sys},
+		{"role": "user", "content": userPrompt},
 	}
 
-	// Track A1: Opening reply + Surprise Twist (step == 0)
+	rawContent, err := callSarvamChat(key, fullMsgs, 320)
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		TutorHindi       string     `json:"tutorHindi"`
+		SuggestedEnglish string     `json:"suggestedEnglish"`
+		WordByWord       []WordHint `json:"wordByWord"`
+	}
+	if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || parsed.SuggestedEnglish == "" {
+		return nil, fmt.Errorf("invalid tutor json: %s", rawContent)
+	}
+	return &TurnResponse{
+		Mode:             "tutor",
+		TutorHindi:       parsed.TutorHindi,
+		SuggestedEnglish: parsed.SuggestedEnglish,
+		WordByWord:       parsed.WordByWord,
+		MustRepeatSolo:   true,
+		NextHelpLevel:    2,
+		NextStep:         step,
+		Engine:           "sarvam",
+	}, nil
+}
+
+func runSarvamNPCTurn(key string, reqData TurnRequest, brief, twist, userPrompt string, msgs []map[string]string) (*TurnResponse, error) {
 	if reqData.Step == 0 {
 		sys := fmt.Sprintf(`%s
-Variation seed: %d. The learner just responded clearly in English. Reply naturally in 1-2 short sentences AND naturally deliver this surprise twist: %q.
+Variation seed: %d. The learner just responded clearly in English. Reply naturally in 1-2 short punchy sentences AND naturally deliver this surprise twist: %q.
 Return ONLY valid JSON: {"npcReply": "..."}`, brief, reqData.SessionSeed, twist)
 		fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
 		fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
 
-		rawContent, err := callSarvamChat(key, fullMsgs, 240)
+		rawContent, err := callSarvamChat(key, fullMsgs, 160)
 		if err != nil {
 			return nil, err
 		}
@@ -544,17 +541,16 @@ Return ONLY valid JSON: {"npcReply": "..."}`, brief, reqData.SessionSeed, twist)
 		}, nil
 	}
 
-	// Track A2: Final reply + Session Report Card (step >= 1)
 	sys := fmt.Sprintf(`%s
-The learner handled your surprise twist cleanly! Reply warmly in 1-2 short sentences to wrap up the conversation, and generate their Report Card.
+The learner handled your surprise twist cleanly! Reply warmly in 1-2 short sentences to wrap up, and generate a concise Report Card.
 Return ONLY valid JSON:
 {
   "npcReply": "...",
   "reportCard": {
     "clarityScore": 8,
     "confidenceScore": 9,
-    "strength": "what they did well",
-    "improvementTip": "one practical tip",
+    "strength": "one concise strength",
+    "improvementTip": "one concise practical tip",
     "difficultSentences": [{"english": "...", "hindi": "..."}],
     "realLifeTask": "one small real-world challenge today"
   }
@@ -562,7 +558,7 @@ Return ONLY valid JSON:
 	fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
 	fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
 
-	rawContent, err := callSarvamChat(key, fullMsgs, 600)
+	rawContent, err := callSarvamChat(key, fullMsgs, 460)
 	if err != nil {
 		return nil, err
 	}
@@ -582,6 +578,70 @@ Return ONLY valid JSON:
 		ReportCard:    parsed.ReportCard,
 		Engine:        "sarvam",
 	}, nil
+}
+
+func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
+	twist := reqData.TwistPrompt
+	if twist == "" {
+		twist = "Sorry, we just ran out of cold coffee — would you like iced tea or a hot cappuccino instead?"
+	}
+	brief := sceneBrief(reqData.SceneID, twist)
+	ctxLabel := sceneContextLabel(reqData.SceneID)
+
+	lastNpc := ""
+	for i := len(reqData.History) - 1; i >= 0; i-- {
+		if reqData.History[i].Role == "npc" {
+			lastNpc = reqData.History[i].Text
+			break
+		}
+	}
+
+	msgs := make([]map[string]string, 0, len(reqData.History))
+	for _, h := range reqData.History {
+		role := "user"
+		if h.Role == "npc" {
+			role = "assistant"
+		}
+		msgs = append(msgs, map[string]string{"role": role, "content": h.Text})
+	}
+	userPrompt := strings.TrimSpace(reqData.UserText)
+	if userPrompt == "" {
+		userPrompt = "[Learner hesitated or clicked Help]"
+	}
+
+	// Fast path: if obvious hesitation/Hinglish, skip redundant Prism round-trip and immediately run coaching.
+	if isStuckOrHinglish(reqData.UserText, reqData.HesitationMs) {
+		if reqData.HelpLevel == 0 {
+			return runSarvamHint(key, ctxLabel, lastNpc, userPrompt, reqData.Step)
+		}
+		return runSarvamTutor(key, ctxLabel, lastNpc, userPrompt, reqData.Step)
+	}
+
+	// Parallel path: run Prism fluency check alongside optimistic NPC generation so Prism adds zero latency on fluent turns.
+	var (
+		wg         sync.WaitGroup
+		needsCoach bool
+		npcRes     *TurnResponse
+		npcErr     error
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		needsCoach, _ = checkPrismFluency(key, reqData.SceneID, reqData.UserText, reqData.HesitationMs)
+	}()
+	go func() {
+		defer wg.Done()
+		npcRes, npcErr = runSarvamNPCTurn(key, reqData, brief, twist, userPrompt, msgs)
+	}()
+	wg.Wait()
+
+	if needsCoach {
+		if reqData.HelpLevel == 0 {
+			return runSarvamHint(key, ctxLabel, lastNpc, userPrompt, reqData.Step)
+		}
+		return runSarvamTutor(key, ctxLabel, lastNpc, userPrompt, reqData.Step)
+	}
+	return npcRes, npcErr
 }
 
 func containsAny(text string, words []string) bool {
@@ -932,6 +992,28 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 	}
 }
 
+func processTurnWithOptionalAudio(key string, reqData TurnRequest) TurnResponse {
+	start := time.Now()
+	var out TurnResponse
+	if key != "" {
+		if res, err := callSarvamTurn(key, reqData); err == nil {
+			out = *res
+		} else {
+			log.Printf("Sarvam turn fallback (%v)", err)
+			out = localFallbackTurn(reqData)
+		}
+	} else {
+		out = localFallbackTurn(reqData)
+	}
+	out.Transcript = reqData.UserText
+
+	if reqData.IncludeAudio && key != "" {
+		attachTurnSpeech(key, reqData.SceneID, &out)
+	}
+	out.LatencyMs = time.Since(start).Milliseconds()
+	return out
+}
+
 func handleTurn(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -944,37 +1026,136 @@ func handleTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := sarvamKey()
-	if key != "" {
-		if res, err := callSarvamTurn(key, reqData); err == nil {
-			writeJSON(w, http.StatusOK, res)
-			return
-		} else {
-			log.Printf("Sarvam turn fallback (%v)", err)
-		}
+	writeJSON(w, http.StatusOK, processTurnWithOptionalAudio(sarvamKey(), reqData))
+}
+
+func handleVoiceTurn(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	if err := r.ParseMultipartForm(15 << 20); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid multipart form"})
+		return
 	}
 
-	writeJSON(w, http.StatusOK, localFallbackTurn(reqData))
+	var reqData TurnRequest
+	payloadRaw := r.FormValue("payload")
+	if payloadRaw != "" {
+		if err := json.Unmarshal([]byte(payloadRaw), &reqData); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid payload json"})
+			return
+		}
+	}
+	reqData.IncludeAudio = true
+
+	key := sarvamKey()
+	transcript := strings.TrimSpace(reqData.FallbackTranscript)
+	if file, header, err := r.FormFile("file"); err == nil {
+		defer file.Close()
+		audioBytes, readErr := io.ReadAll(file)
+		if readErr == nil && len(audioBytes) > 400 && key != "" {
+			if sttText, _, sttErr := transcribeSarvamAudio(key, audioBytes, header.Filename); sttErr == nil && sttText != "" {
+				transcript = sttText
+			} else if sttErr != nil {
+				log.Printf("Voice-turn STT fallback to client transcript: %v", sttErr)
+			}
+		}
+	}
+	if strings.TrimSpace(reqData.UserText) == "" {
+		reqData.UserText = transcript
+	}
+
+	writeJSON(w, http.StatusOK, processTurnWithOptionalAudio(key, reqData))
 }
 
 func pickTTSSpeaker(role, sceneID string) (speaker string, lang string, pace float64) {
 	if role == "tutor" {
-		return "ishita_enhi_companion", "hi-IN", 0.98
+		return "ishita_enhi_companion", "hi-IN", 1.02
 	}
 	switch sceneID {
 	case "office":
-		return "dev_en_conversational", "en-IN", 1.0
+		return "dev_en_conversational", "en-IN", 1.04
 	case "park":
-		return "roopa_en_conversational", "en-IN", 1.0
+		return "roopa_en_conversational", "en-IN", 1.04
 	case "debate":
-		return "dev_en_conversational", "en-IN", 1.02
+		return "dev_en_conversational", "en-IN", 1.06
 	case "networking":
-		return "aparna_en_companion", "en-IN", 1.0
+		return "aparna_en_companion", "en-IN", 1.04
 	case "public_speaking":
-		return "kalpit_en_edtech", "en-IN", 1.0
+		return "kalpit_en_edtech", "en-IN", 1.04
 	default:
-		return "simran_en_conversation", "en-IN", 1.0
+		return "simran_en_conversation", "en-IN", 1.04
 	}
+}
+
+func synthesizeSarvamSpeech(key, text, role, languageCode, sceneID string) (audioB64, speaker, lang string, err error) {
+	speaker, defaultLang, pace := pickTTSSpeaker(role, sceneID)
+	lang = languageCode
+	if lang == "" {
+		lang = defaultLang
+	}
+
+	body, _ := json.Marshal(map[string]any{
+		"text":               text,
+		"language_code":      lang,
+		"model":              "bulbul:v4-flash",
+		"speaker":            speaker,
+		"pace":               pace,
+		"speech_sample_rate": 22050,
+		"output_audio_codec": "mp3",
+	})
+
+	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/text-to-speech", bytes.NewReader(body))
+	if err != nil {
+		return "", speaker, lang, fmt.Errorf("request_error: %w", err)
+	}
+	req.Header.Set("api-subscription-key", key)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return "", speaker, lang, fmt.Errorf("http_error: %w", err)
+	}
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return "", speaker, lang, fmt.Errorf("sarvam_http_%d: %s", resp.StatusCode, string(raw))
+	}
+
+	var ttsResp struct {
+		Audios []string `json:"audios"`
+	}
+	if err := json.Unmarshal(raw, &ttsResp); err != nil || len(ttsResp.Audios) == 0 {
+		return "", speaker, lang, fmt.Errorf("empty_audio")
+	}
+	return ttsResp.Audios[0], speaker, lang, nil
+}
+
+func attachTurnSpeech(key, sceneID string, out *TurnResponse) {
+	var text, role, lang string
+	switch out.Mode {
+	case "npc":
+		text, role, lang = out.NpcReply, "npc", "en-IN"
+	case "tutor":
+		text, role, lang = out.TutorHindi, "tutor", "hi-IN"
+	default:
+		return
+	}
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	audioB64, speaker, _, err := synthesizeSarvamSpeech(key, text, role, lang, sceneID)
+	if err != nil {
+		log.Printf("Inline turn TTS skipped (speaker=%s): %v", speaker, err)
+		return
+	}
+	out.AudioBase64 = audioB64
+	out.AudioFormat = "mp3"
+	out.AudioMimeType = "audio/mpeg"
+	out.AudioSpeaker = speaker
+	out.AudioModel = "bulbul:v4-flash"
 }
 
 func handleTTS(w http.ResponseWriter, r *http.Request) {
@@ -996,57 +1177,17 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	speaker, defaultLang, pace := pickTTSSpeaker(reqData.Role, reqData.SceneID)
-	lang := reqData.LanguageCode
-	if lang == "" {
-		lang = defaultLang
-	}
-
-	body, _ := json.Marshal(map[string]any{
-		"text":               reqData.Text,
-		"language_code":      lang,
-		"model":              "bulbul:v4-flash",
-		"speaker":            speaker,
-		"pace":               pace,
-		"speech_sample_rate": 24000,
-	})
-
-	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/text-to-speech", bytes.NewReader(body))
+	audioB64, speaker, _, err := synthesizeSarvamSpeech(key, reqData.Text, reqData.Role, reqData.LanguageCode, reqData.SceneID)
 	if err != nil {
-		log.Printf("Sarvam TTS fallback (speaker=%s): request build error: %v", speaker, err)
-		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": "request_error"})
-		return
-	}
-	req.Header.Set("api-subscription-key", key)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		log.Printf("Sarvam TTS fallback (speaker=%s): http error: %v", speaker, err)
-		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": "http_error"})
-		return
-	}
-	defer resp.Body.Close()
-
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		log.Printf("Sarvam TTS fallback (speaker=%s, status=%d): %s", speaker, resp.StatusCode, string(raw))
-		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": fmt.Sprintf("sarvam_http_%d", resp.StatusCode)})
-		return
-	}
-
-	var ttsResp struct {
-		Audios []string `json:"audios"`
-	}
-	if err := json.Unmarshal(raw, &ttsResp); err != nil || len(ttsResp.Audios) == 0 {
-		log.Printf("Sarvam TTS fallback (speaker=%s): invalid/empty audio response: %v", speaker, err)
-		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": "empty_audio"})
+		log.Printf("Sarvam TTS fallback (speaker=%s): %v", speaker, err)
+		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": err.Error()})
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"audioBase64": ttsResp.Audios[0],
-		"format":      "wav",
+		"audioBase64": audioB64,
+		"format":      "mp3",
+		"mimeType":    "audio/mpeg",
 		"engine":      "sarvam",
 		"model":       "bulbul:v4-flash",
 		"speaker":     speaker,
@@ -1064,6 +1205,7 @@ func main() {
 	mux.HandleFunc("/api/health", handleHealth)
 	mux.HandleFunc("/api/stt", handleSTT)
 	mux.HandleFunc("/api/turn", handleTurn)
+	mux.HandleFunc("/api/voice-turn", handleVoiceTurn)
 	mux.HandleFunc("/api/tts", handleTTS)
 
 	log.Printf("Vartalaap Go server listening on :%s (sarvam=%v)", port, sarvamKey() != "")

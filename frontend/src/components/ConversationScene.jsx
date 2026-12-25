@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import SceneStageVisual from './SceneStageVisual.jsx';
 
-import { playVoice, stopVoice, unlockVoiceAudio } from '../utils/voice.js';
+import { playAudioBase64, playVoice, stopVoice, unlockVoiceAudio } from '../utils/voice.js';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
@@ -53,22 +53,45 @@ export default function ConversationScene({
   const messagesEndRef = useRef(null);
   const completedSentRef = useRef(false);
 
-  const speakLine = useCallback(
-    (text, role, lang) => {
+  const playServerOrFetchVoice = useCallback(
+    (text, role, lang, inlineData) => {
+      const onStart = () => {
+        if (role === 'npc') setIsSpeakingNpc(true);
+      };
+      const onEnd = () => {
+        if (role === 'npc') setIsSpeakingNpc(false);
+      };
+      if (inlineData?.audioBase64) {
+        playAudioBase64({
+          base64: inlineData.audioBase64,
+          mimeType: inlineData.audioMimeType || 'audio/mpeg',
+          speaker: inlineData.audioSpeaker || '',
+          model: inlineData.audioModel || 'bulbul:v4-flash',
+          fallbackText: text,
+          role,
+          languageCode: lang,
+          onStart,
+          onEnd,
+        });
+        return;
+      }
       playVoice({
         text,
         role,
         languageCode: lang,
         sceneId: location.id,
-        onStart: () => {
-          if (role === 'npc') setIsSpeakingNpc(true);
-        },
-        onEnd: () => {
-          if (role === 'npc') setIsSpeakingNpc(false);
-        },
+        onStart,
+        onEnd,
       });
     },
     [location.id]
+  );
+
+  const speakLine = useCallback(
+    (text, role, lang) => {
+      playServerOrFetchVoice(text, role, lang, null);
+    },
+    [playServerOrFetchVoice]
   );
 
   useEffect(() => {
@@ -81,6 +104,55 @@ export default function ConversationScene({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, hintText, tutorPopup, reportCard]);
+
+  const applyTurnResponse = useCallback(
+    (data) => {
+      if (data.mode === 'hint') {
+        setHintText(data.hintText || 'Try speaking one simple polite English sentence.');
+        setHelpLevel(data.nextHelpLevel ?? 1);
+        setTutorPopup(null);
+        setStatusNote('Quick hint shown — hold Mic and try again!');
+      } else if (data.mode === 'tutor') {
+        setHintText('');
+        setHelpLevel(data.nextHelpLevel ?? 2);
+        setTutorPopup({
+          tutorHindi: data.tutorHindi,
+          suggestedEnglish: data.suggestedEnglish,
+          wordByWord: data.wordByWord || [],
+        });
+        setStatusNote('Hindi Coach is helping — listen, then say it again without help!');
+        if (data.tutorHindi) {
+          playServerOrFetchVoice(data.tutorHindi, 'tutor', 'hi-IN', data);
+        }
+      } else {
+        setHintText('');
+        setTutorPopup(null);
+        setMustRepeatSolo(false);
+        setHelpLevel(0);
+
+        const reply = data.npcReply || 'Thank you!';
+        setMessages((prev) => [
+          ...prev,
+          { role: 'npc', text: reply, isSurprise: Boolean(data.isSurprise) },
+        ]);
+        setStep(data.nextStep ?? step + 1);
+        playServerOrFetchVoice(reply, 'npc', 'en-IN', data);
+
+        if (data.completed && !completedSentRef.current) {
+          completedSentRef.current = true;
+          setCompleted(true);
+          setReportCard(data.reportCard || null);
+          setStatusNote('Scene complete! Check your Report Card below.');
+          onComplete(location.id, data.reportCard?.realLifeTask);
+        } else if (data.isSurprise) {
+          setStatusNote('Surprise twist! Respond naturally in English.');
+        } else {
+          setStatusNote('Your turn — hold Mic to reply!');
+        }
+      }
+    },
+    [location.id, onComplete, playServerOrFetchVoice, step]
+  );
 
   const submitTurn = useCallback(
     async (spokenText, hesitationMs = 0, overrideHelpLevel = helpLevel) => {
@@ -96,7 +168,7 @@ export default function ConversationScene({
       }
 
       setIsThinking(true);
-      setStatusNote('Listening & checking...');
+      setStatusNote('Replying...');
 
       try {
         const res = await fetch(`${API_BASE}/api/turn`, {
@@ -112,61 +184,19 @@ export default function ConversationScene({
             mustRepeatSolo,
             twistPrompt: location.twistPrompt,
             sessionSeed: location.sessionSeed,
+            includeAudio: true,
           }),
         });
         const data = await res.json();
-
-        if (data.mode === 'hint') {
-          setHintText(data.hintText || 'Try speaking one simple polite English sentence.');
-          setHelpLevel(data.nextHelpLevel ?? 1);
-          setTutorPopup(null);
-          setStatusNote('Quick hint shown — hold Mic and try again!');
-        } else if (data.mode === 'tutor') {
-          setHintText('');
-          setHelpLevel(data.nextHelpLevel ?? 2);
-          setTutorPopup({
-            tutorHindi: data.tutorHindi,
-            suggestedEnglish: data.suggestedEnglish,
-            wordByWord: data.wordByWord || [],
-          });
-          setStatusNote('Hindi Coach is helping — listen, then say it again without help!');
-          if (data.tutorHindi) {
-            speakLine(data.tutorHindi, 'tutor', 'hi-IN');
-          }
-        } else {
-          // mode === 'npc'
-          setHintText('');
-          setTutorPopup(null);
-          setMustRepeatSolo(false);
-          setHelpLevel(0);
-
-          const reply = data.npcReply || 'Thank you!';
-          setMessages((prev) => [
-            ...prev,
-            { role: 'npc', text: reply, isSurprise: Boolean(data.isSurprise) },
-          ]);
-          setStep(data.nextStep ?? step + 1);
-          speakLine(reply, 'npc', 'en-IN');
-
-          if (data.completed && !completedSentRef.current) {
-            completedSentRef.current = true;
-            setCompleted(true);
-            setReportCard(data.reportCard || null);
-            setStatusNote('Scene complete! Check your Report Card below.');
-            onComplete(location.id, data.reportCard?.realLifeTask);
-          } else if (data.isSurprise) {
-            setStatusNote('Surprise twist! Respond naturally in English.');
-          } else {
-            setStatusNote('Your turn — hold Mic to reply!');
-          }
-        }
+        applyTurnResponse(data);
       } catch {
-        setStatusNote('Could not reach Go backend. Check that port 8080 is running.');
+        setStatusNote('Connection issue — please try speaking again.');
       } finally {
         setIsThinking(false);
       }
     },
     [
+      applyTurnResponse,
       helpLevel,
       isThinking,
       location.id,
@@ -174,14 +204,71 @@ export default function ConversationScene({
       location.twistPrompt,
       messages,
       mustRepeatSolo,
-      onComplete,
-      speakLine,
+      step,
+    ]
+  );
+
+  const submitVoiceTurn = useCallback(
+    async (audioBlob, fallbackTranscript, hesitationMs) => {
+      if (isThinking) return;
+
+      setIsThinking(true);
+      setStatusNote('Understanding & replying...');
+
+      try {
+        const form = new FormData();
+        if (audioBlob && audioBlob.size > 400) {
+          form.append('file', audioBlob, 'speech.webm');
+        }
+        form.append(
+          'payload',
+          JSON.stringify({
+            sceneId: location.id,
+            history: messages,
+            fallbackTranscript: fallbackTranscript.trim(),
+            hesitationMs,
+            step,
+            helpLevel,
+            mustRepeatSolo,
+            twistPrompt: location.twistPrompt,
+            sessionSeed: location.sessionSeed,
+            includeAudio: true,
+          })
+        );
+
+        const res = await fetch(`${API_BASE}/api/voice-turn`, {
+          method: 'POST',
+          body: form,
+        });
+        const data = await res.json();
+        const finalTranscript = (data.transcript || fallbackTranscript || '').trim();
+        if (finalTranscript) {
+          setMessages((prev) => [...prev, { role: 'user', text: finalTranscript }]);
+        }
+        applyTurnResponse(data);
+      } catch {
+        setStatusNote('Connection issue — please try speaking again.');
+      } finally {
+        setIsThinking(false);
+      }
+    },
+    [
+      applyTurnResponse,
+      helpLevel,
+      isThinking,
+      location.id,
+      location.sessionSeed,
+      location.twistPrompt,
+      messages,
+      mustRepeatSolo,
       step,
     ]
   );
 
   const startRecording = useCallback(async () => {
     if (isRecording || isThinking || completed) return;
+    stopVoice();
+    setIsSpeakingNpc(false);
     unlockVoiceAudio();
     recordStartRef.current = performance.now();
     speechTranscriptRef.current = '';
@@ -210,33 +297,23 @@ export default function ConversationScene({
     if (navigator.mediaDevices?.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const recorder = new MediaRecorder(stream);
+        let recorder;
+        try {
+          recorder = new MediaRecorder(stream, { audioBitsPerSecond: 16000 });
+        } catch {
+          recorder = new MediaRecorder(stream);
+        }
         chunksRef.current = [];
         recorder.ondataavailable = (e) => {
           if (e.data.size > 0) chunksRef.current.push(e.data);
         };
-        recorder.onstop = async () => {
+        recorder.onstop = () => {
           stream.getTracks().forEach((t) => t.stop());
           const durationMs = Math.round(performance.now() - recordStartRef.current);
-
-          let finalTranscript = speechTranscriptRef.current;
-          try {
-            const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-            if (blob.size > 800) {
-              const form = new FormData();
-              form.append('file', blob, 'speech.webm');
-              const sttRes = await fetch(`${API_BASE}/api/stt`, { method: 'POST', body: form });
-              const sttData = await sttRes.json();
-              if (sttData?.transcript) {
-                finalTranscript = sttData.transcript;
-              }
-            }
-          } catch {
-            // Keep Web Speech transcript
-          }
-
-          const hesitationMs = !finalTranscript && durationMs > 900 ? 3000 : 0;
-          submitTurn(finalTranscript, hesitationMs);
+          const fallbackTranscript = speechTranscriptRef.current;
+          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+          const hesitationMs = !fallbackTranscript && blob.size <= 400 && durationMs > 900 ? 3000 : 0;
+          submitVoiceTurn(blob, fallbackTranscript, hesitationMs);
         };
         recorder.start();
         mediaRecorderRef.current = recorder;
@@ -253,7 +330,7 @@ export default function ConversationScene({
     }
 
     setStatusNote('Mic unavailable — tap Hint / Hindi Coach if testing without a mic!');
-  }, [completed, isRecording, isThinking, mustRepeatSolo, submitTurn]);
+  }, [completed, isRecording, isThinking, mustRepeatSolo, submitVoiceTurn]);
 
   const stopRecording = useCallback(() => {
     if (!isRecording) return;
@@ -504,17 +581,17 @@ export default function ConversationScene({
                     <button
                       type="button"
                       className={`mic-hold-btn mic-hold-btn--full ${isRecording ? 'is-recording' : ''}`}
-                      onMouseDown={startRecording}
-                      onMouseUp={stopRecording}
-                      onMouseLeave={() => isRecording && stopRecording()}
-                      onTouchStart={(e) => {
+                      onPointerDown={(e) => {
                         e.preventDefault();
+                        e.currentTarget.setPointerCapture?.(e.pointerId);
                         startRecording();
                       }}
-                      onTouchEnd={(e) => {
+                      onPointerUp={(e) => {
                         e.preventDefault();
                         stopRecording();
                       }}
+                      onPointerCancel={() => stopRecording()}
+                      onContextMenu={(e) => e.preventDefault()}
                       disabled={isThinking}
                     >
                       <Mic size={19} />
