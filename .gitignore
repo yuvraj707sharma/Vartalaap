@@ -5,4 +5,8 @@ dist/
 !.env.example
 *.log
 *.exe
+.vercel
 .DS_Store
+
+.vercel
+.env*
