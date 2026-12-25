@@ -177,14 +177,6 @@ export const STUDIO_LOCATIONS = [
 
 export const LOCATIONS = [...JAIPUR_LOCATIONS, ...STUDIO_LOCATIONS];
 
-export const PREVIEW_PINS = [
-  { id: 'mall', title: 'Shopping Mall', left: '28.8%', top: '27.5%' },
-  { id: 'bank', title: 'Bank', left: '48.2%', top: '32.0%' },
-  { id: 'metro', title: 'Metro Station', left: '75.0%', top: '32.5%' },
-  { id: 'college', title: 'College Campus', left: '72.7%', top: '51.0%' },
-  { id: 'start', title: 'Starting Point', left: '40.7%', top: '79.5%' },
-];
-
 export function createSessionScenario(loc) {
   const seed = Date.now() + Math.floor(Math.random() * 10000);
   const greeting = loc.greetings[seed % loc.greetings.length];

@@ -56,6 +56,7 @@ type ReportCard struct {
 
 type TurnRequest struct {
 	SceneID            string    `json:"sceneId"`
+	Goal               string    `json:"goal,omitempty"`
 	History            []Message `json:"history"`
 	UserText           string    `json:"userText"`
 	FallbackTranscript string    `json:"fallbackTranscript,omitempty"`
@@ -471,20 +472,37 @@ func checkPrismFluency(key, sceneID, priorUserLine, userText string, hesitationM
 	}
 }
 
-func sceneBrief(sceneID, twist string) string {
+func defaultSceneGoal(sceneID string) string {
 	switch sceneID {
 	case "office":
-		return fmt.Sprintf("You are a friendly technical interviewer at an IT office in Jaipur. Keep dialogue fresh and conversational. On step 1, inject this surprise follow-up naturally: %q. Complete after the user answers step 1 cleanly.", twist)
+		return "Introduce yourself and explain your project"
 	case "park":
-		return fmt.Sprintf("You are a friendly local sitting on a bench at Jaipur City Park. Keep dialogue warm and natural. On step 1, inject this surprise wrinkle naturally: %q. Complete after the user responds to step 1 cleanly.", twist)
+		return "Ask for directions to the nearest Metro Station"
 	case "public_speaking":
-		return fmt.Sprintf("You are an engaged audience member / host at a startup pitch & public speaking meetup. Ask the user to pitch their idea in 2-3 sentences, then on step 1 throw this unexpected audience question: %q. Complete after they handle the question.", twist)
+		return "Pitch an idea clearly and handle a live audience question"
 	case "debate":
-		return fmt.Sprintf("You are a polite debate partner on a stage discussing 'Will AI replace human teachers?'. Acknowledge their opening stance, then on step 1 give this sharp counter-argument: %q. Complete after they rebut cleanly.", twist)
+		return "State your argument clearly and counter a sharp rebuttal"
 	case "networking":
-		return fmt.Sprintf("You are a senior product builder at a tech networking mixer. Chat naturally, ask what they are working on, and on step 1 add this conversational curveball: %q. Complete after they respond warmly.", twist)
+		return "Introduce yourself naturally and keep a 2-way chat going"
 	default:
-		return fmt.Sprintf("You are a friendly barista at Chai & Cafe in Jaipur. Keep every session conversational and fresh. On step 1, inject this surprise twist naturally: %q. Complete after the user adapts and replies cleanly.", twist)
+		return "Order a cold coffee with less sugar"
+	}
+}
+
+func sceneBrief(sceneID, goal, twist string) string {
+	switch sceneID {
+	case "office":
+		return fmt.Sprintf("You are a friendly technical interviewer at an IT office in Jaipur. The learner's goal is %q. Keep dialogue fresh and conversational. On step 1, inject this surprise follow-up naturally: %q. Complete after the user answers step 1 cleanly.", goal, twist)
+	case "park":
+		return fmt.Sprintf("You are a friendly local sitting on a bench at Jaipur City Park. The learner's goal is %q. Keep dialogue warm and natural. On step 1, inject this surprise wrinkle naturally: %q. Complete after the user responds to step 1 cleanly.", goal, twist)
+	case "public_speaking":
+		return fmt.Sprintf("You are an engaged audience member / host at a startup pitch & public speaking meetup. The learner's goal is %q. Ask the user to pitch their idea in 2-3 sentences, then on step 1 throw this unexpected audience question: %q. Complete after they handle the question.", goal, twist)
+	case "debate":
+		return fmt.Sprintf("You are a polite debate partner on a stage discussing 'Will AI replace human teachers?'. The learner's goal is %q. Acknowledge their opening stance, then on step 1 give this sharp counter-argument: %q. Complete after they rebut cleanly.", goal, twist)
+	case "networking":
+		return fmt.Sprintf("You are a senior product builder at a tech networking mixer. The learner's goal is %q. Chat naturally, ask what they are working on, and on step 1 add this conversational curveball: %q. Complete after they respond warmly.", goal, twist)
+	default:
+		return fmt.Sprintf("You are a friendly barista at Chai & Cafe in Jaipur. The learner's goal is %q. Keep every session conversational and fresh. On step 1, inject this surprise twist naturally: %q. Complete after the user adapts and replies cleanly.", goal, twist)
 	}
 }
 
@@ -592,16 +610,21 @@ func sceneContextLabel(sceneID string) string {
 	}
 }
 
-func runSarvamHint(key, ctxLabel, lastNpc, userPrompt string, step int, coachLang coachLanguageSpec) (*TurnResponse, error) {
+func runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang coachLanguageSpec) (*TurnResponse, error) {
 	langInstruction := fmt.Sprintf("friendly %s (%s script)", coachLang.Name, coachLang.Name)
 	if coachLang.Code == "hi-IN" {
 		langInstruction = "simple Hinglish/English"
 	}
+	stepGuidance := fmt.Sprintf("The learner's exact mission/task right now is: %q. Your hint MUST point them directly toward completing THIS exact task (never invent a different drink/topic).", goal)
+	if step > 0 {
+		stepGuidance = fmt.Sprintf("The learner's original task was %q, and the other person just asked/threw this twist: %q. Your hint MUST help them respond directly to THAT twist without repeating the full sentence.", goal, lastNpc)
+	}
 	sys := fmt.Sprintf(`You are an English speaking tutor helping an Indian learner practice %s.
 The other person just asked: %q.
+%s
 The learner hesitated or spoke in their local language: %q.
 Give ONE short, encouraging hint in %s telling the learner HOW to start their reply without giving away the full sentence.
-Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, lastNpc, userPrompt, langInstruction)
+Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, lastNpc, stepGuidance, userPrompt, langInstruction)
 	fullMsgs := []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": userPrompt},
@@ -629,17 +652,22 @@ Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, lastNpc, userPrompt, lan
 	}, nil
 }
 
-func runSarvamTutor(key, ctxLabel, lastNpc, userPrompt string, step int, coachLang coachLanguageSpec) (*TurnResponse, error) {
+func runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang coachLanguageSpec) (*TurnResponse, error) {
 	styleRule := fmt.Sprintf("Reassure the learner in 1-2 short warm sentences in natural %s (written in %s script so text-to-speech pronounces it natively)", coachLang.Name, coachLang.Name)
 	if coachLang.Code == "hi-IN" {
 		styleRule = `Reassure the learner in 1-2 short lines of casual Hindi (Roman Hinglish like "Sunn, ghabra mat! Isko English me aise bolenge...")`
 	}
+	taskRule := fmt.Sprintf("CRITICAL TASK RULE: The learner's EXACT required task is: %q. Your suggestedEnglish MUST accomplish THAT exact task verbatim (for example, if the task is 'Order a cold coffee with less sugar', order a cold coffee with less sugar — NEVER suggest cappuccino, tea, or a different item!).", goal)
+	if step > 0 {
+		taskRule = fmt.Sprintf("CRITICAL TWIST RULE: The learner's original task was %q, and the other person just replied with this curveball: %q. Your suggestedEnglish MUST respond directly and naturally to THAT exact curveball!", goal, lastNpc)
+	}
 	sys := fmt.Sprintf(`You are a warm, friendly %s-speaking English Coach helping an Indian learner practice %s.
 The other person just asked: %q.
+%s
 The learner is stuck or switched languages: %q.
-%s, give ONE natural English reply for them to say next, and 3 concise phrase-to-%s meaning pairs.
+%s, give ONE natural English reply for them to say next, and 3 concise phrase-to-%s meaning pairs matching that exact suggestedEnglish.
 Return ONLY valid JSON:
-{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, coachLang.Name, ctxLabel, lastNpc, userPrompt, styleRule, coachLang.Name)
+{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, coachLang.Name, ctxLabel, lastNpc, taskRule, userPrompt, styleRule, coachLang.Name)
 	fullMsgs := []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": userPrompt},
@@ -746,9 +774,13 @@ Return ONLY valid JSON:
 func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 	twist := reqData.TwistPrompt
 	if twist == "" {
-		twist = "Sorry, we just ran out of cold coffee — would you like iced tea or a hot cappuccino instead?"
+		twist = "Oh! Sorry sir, our cold coffee blender just stopped working. Would you like an iced Americano or hot masala chai instead?"
 	}
-	brief := sceneBrief(reqData.SceneID, twist)
+	goal := strings.TrimSpace(reqData.Goal)
+	if goal == "" {
+		goal = defaultSceneGoal(reqData.SceneID)
+	}
+	brief := sceneBrief(reqData.SceneID, goal, twist)
 	if docCtx := strings.TrimSpace(reqData.DocumentContext); docCtx != "" {
 		if len(docCtx) > 1600 {
 			docCtx = docCtx[:1600]
@@ -788,9 +820,9 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 		var res *TurnResponse
 		var err error
 		if reqData.HelpLevel == 0 {
-			res, err = runSarvamHint(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
+			res, err = runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
 		} else {
-			res, err = runSarvamTutor(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
+			res, err = runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
 		}
 		if res != nil {
 			res.ComposureScore = 40
@@ -821,9 +853,9 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 		var res *TurnResponse
 		var err error
 		if reqData.HelpLevel == 0 {
-			res, err = runSarvamHint(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
+			res, err = runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
 		} else {
-			res, err = runSarvamTutor(key, ctxLabel, lastNpc, userPrompt, reqData.Step, coachLang)
+			res, err = runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
 		}
 		if res != nil {
 			res.ComposureScore = prism.ComposureScore

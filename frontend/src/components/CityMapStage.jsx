@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Sparkles } from 'lucide-react';
-import { JAIPUR_LOCATIONS, PREVIEW_PINS } from '../scene/locations.js';
+import { JAIPUR_LOCATIONS } from '../scene/locations.js';
 
 export default function CityMapStage({ completedIds, onOpenLocation }) {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [zoomTarget, setZoomTarget] = useState(null);
-  const [toast, setToast] = useState(null);
   const viewportRef = useRef(null);
 
   useEffect(() => {
@@ -33,13 +32,6 @@ export default function CityMapStage({ completedIds, onOpenLocation }) {
       onOpenLocation(loc);
       setZoomTarget(null);
     }, 420);
-  };
-
-  const handlePreviewClick = (pin) => {
-    setToast(`${pin.title} — Coming soon! Try Chai & Café, IT Office, or City Park.`);
-    setTimeout(() => {
-      setToast((curr) => (curr?.startsWith(pin.title) ? null : curr));
-    }, 2600);
   };
 
   const stageTransform = zoomTarget
@@ -129,25 +121,7 @@ export default function CityMapStage({ completedIds, onOpenLocation }) {
             </button>
           );
         })}
-
-        {/* Non-playable preview pins for coming-soon feedback */}
-        {PREVIEW_PINS.map((pin) => (
-          <button
-            key={pin.id}
-            type="button"
-            className="map-hotspot map-hotspot--preview"
-            style={{ left: pin.left, top: pin.top }}
-            onClick={() => handlePreviewClick(pin)}
-            aria-label={pin.title}
-          />
-        ))}
       </div>
-
-      {toast && (
-        <div className="map-toast" role="status">
-          {toast}
-        </div>
-      )}
     </div>
   );
 }

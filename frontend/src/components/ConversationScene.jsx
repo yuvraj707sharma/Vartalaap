@@ -284,6 +284,7 @@ export default function ConversationScene({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             sceneId: location.id,
+            goal: activeGoal,
             history: updatedHistory,
             userText: cleaned,
             hesitationMs,
@@ -306,6 +307,7 @@ export default function ConversationScene({
       }
     },
     [
+      activeGoal,
       activeTwist,
       applyTurnResponse,
       coachLang,
@@ -338,6 +340,7 @@ export default function ConversationScene({
           'payload',
           JSON.stringify({
             sceneId: location.id,
+            goal: activeGoal,
             history: messages,
             fallbackTranscript: fallbackTranscript.trim(),
             hesitationMs,
@@ -369,6 +372,7 @@ export default function ConversationScene({
       }
     },
     [
+      activeGoal,
       activeTwist,
       applyTurnResponse,
       coachLang,
@@ -537,6 +541,7 @@ export default function ConversationScene({
       const hesitationMs = !fallback && durationMs > 900 ? 3000 : 0;
       const sent = rtClientRef.current?.finishTurn({
         sceneId: location.id,
+        goal: activeGoal,
         history: messages,
         fallbackTranscript: fallback,
         hesitationMs,
@@ -563,6 +568,7 @@ export default function ConversationScene({
       // Ignore
     }
   }, [
+    activeGoal,
     activeTwist,
     coachLang,
     docContext,
