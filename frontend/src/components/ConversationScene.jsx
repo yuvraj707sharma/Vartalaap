@@ -723,7 +723,19 @@ export default function ConversationScene({
               <Icon size={14} />
               {docTopic ? `${location.title} · ${docTopic}` : location.title}
             </span>
-            <small>Task: {activeGoal}</small>
+            <div className="scene-step-track" aria-label="Session progress">
+              <span className={`scene-step ${!completed && step === 0 ? 'is-active' : 'is-done'}`}>
+                1. Speak
+              </span>
+              <span
+                className={`scene-step ${
+                  !completed && step >= 1 ? 'is-active' : completed ? 'is-done' : ''
+                }`}
+              >
+                2. Twist
+              </span>
+              <span className={`scene-step ${completed ? 'is-active' : ''}`}>3. Report</span>
+            </div>
           </div>
 
           <div className="reward-chip">
@@ -731,6 +743,11 @@ export default function ConversationScene({
             <span>{completed ? 'Done (+1 pt)' : '+1 pt'}</span>
           </div>
         </header>
+
+        <div className="mission-strip">
+          <span className="mission-strip__label">Mission</span>
+          <p>{activeGoal}</p>
+        </div>
 
         <div className="scene-body">
           <div className="scene-diorama-pane">
@@ -993,6 +1010,20 @@ export default function ConversationScene({
                     >
                       {handsFree ? 'Hands-Free: ON' : 'Hands-Free'}
                     </button>
+                    <button
+                      type="button"
+                      className="controls-hint-btn"
+                      onClick={handleNeedHintOrCoach}
+                      disabled={isThinking}
+                      title={
+                        helpLevel === 0
+                          ? 'Get a quick hint'
+                          : `Open ${coachSpec.name} voice coach`
+                      }
+                    >
+                      <HelpCircle size={14} />
+                      <span>{helpLevel === 0 ? 'Hint' : coachSpec.name}</span>
+                    </button>
                   </div>
                 </div>
               </>
@@ -1098,6 +1129,9 @@ export default function ConversationScene({
                 <button type="button" className="primary-cta" onClick={onBack}>
                   Back to Map (+1 pt)
                 </button>
+                <p className="report-powered-foot">
+                  Powered by Sarvam AI · Saaras · Prism · 105B · Bulbul
+                </p>
               </div>
             )}
           </div>

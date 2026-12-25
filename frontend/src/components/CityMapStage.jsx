@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Sparkles } from 'lucide-react';
+import { Briefcase, Check, Coffee, Sparkles, Trees } from 'lucide-react';
 import { JAIPUR_LOCATIONS } from '../scene/locations.js';
+
+const PIN_ICONS = {
+  cafe: Coffee,
+  office: Briefcase,
+  park: Trees,
+};
 
 export default function CityMapStage({ completedIds, onOpenLocation }) {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
@@ -18,7 +24,7 @@ export default function CityMapStage({ completedIds, onOpenLocation }) {
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width - 0.5;
     const ny = (e.clientY - rect.top) / rect.height - 0.5;
-    setTilt({ x: -ny * 3.2, y: nx * 3.2 });
+    setTilt({ x: -ny * 3.0, y: nx * 3.0 });
   };
 
   const handleMouseLeave = () => {
@@ -31,7 +37,7 @@ export default function CityMapStage({ completedIds, onOpenLocation }) {
     setTimeout(() => {
       onOpenLocation(loc);
       setZoomTarget(null);
-    }, 420);
+    }, 380);
   };
 
   const stageTransform = zoomTarget
@@ -43,85 +49,115 @@ export default function CityMapStage({ completedIds, onOpenLocation }) {
     : '50% 50%';
 
   return (
-    <div
-      ref={viewportRef}
-      className="svg-map-viewport"
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-    >
+    <div className="map-screen-shell">
       <div
-        className={`svg-map-stage ${zoomTarget ? 'is-zooming' : ''}`}
-        style={{
-          transform: stageTransform,
-          transformOrigin: origin,
-        }}
+        ref={viewportRef}
+        className="svg-map-viewport"
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
       >
-        <img
-          src="/scenes/city-map.svg"
-          alt="Jaipur Isometric City Map"
-          className="svg-map-artwork"
-          draggable={false}
-        />
+        <div
+          className={`svg-map-stage ${zoomTarget ? 'is-zooming' : ''}`}
+          style={{
+            transform: stageTransform,
+            transformOrigin: origin,
+          }}
+        >
+          <img
+            src="/scenes/city-map.svg"
+            alt="Jaipur Isometric City Map"
+            className="svg-map-artwork"
+            draggable={false}
+          />
 
-        {/* Replace baked-in chat icon with the Vartalaap logo */}
-        <div className="svg-logo-patch svg-logo-patch--map" aria-hidden="true">
-          <img src="/logo.svg" alt="" />
+          {/* Replace baked-in chat icon with the Vartalaap logo */}
+          <div className="svg-logo-patch svg-logo-patch--map" aria-hidden="true">
+            <img src="/logo.svg" alt="" />
+          </div>
+
+          {/* Ambient floating birds across upper cream sky */}
+          <div className="ambient-sky-layer" aria-hidden="true">
+            <svg className="sky-bird sky-bird--1" viewBox="0 0 36 16" fill="none">
+              <path d="M2 10 Q9 2 18 9 Q27 2 34 10" stroke="#7c7264" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            <svg className="sky-bird sky-bird--2" viewBox="0 0 36 16" fill="none">
+              <path d="M2 10 Q9 3 18 9 Q27 3 34 10" stroke="#8a8072" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+          </div>
+
+          {/* Subtle steam rising over Chai & Café building on map */}
+          <div className="map-steam-cluster" aria-hidden="true">
+            <span className="steam-wisp steam-wisp--1" />
+            <span className="steam-wisp steam-wisp--2" />
+            <span className="steam-wisp steam-wisp--3" />
+          </div>
+
+          {/* Subtle fountain shimmer in City Park on map */}
+          <div className="map-fountain-ripple" aria-hidden="true" />
+
+          {/* Playable Location Hotspots: Chai & Café, IT Office, City Park */}
+          {JAIPUR_LOCATIONS.map((loc) => {
+            const isDone = completedIds.includes(loc.id);
+            return (
+              <button
+                key={loc.id}
+                type="button"
+                className={`map-hotspot map-hotspot--playable ${isDone ? 'is-done' : ''}`}
+                style={{
+                  left: loc.hotspot.left,
+                  top: loc.hotspot.top,
+                  '--accent': isDone ? '#15803d' : loc.accent,
+                }}
+                onClick={() => handlePlayableClick(loc)}
+                aria-label={`Enter ${loc.title}: ${loc.subtitle}`}
+              >
+                <span className="hotspot-pulse" />
+                <span className={`hotspot-tag ${isDone ? 'is-done' : ''}`}>
+                  {isDone ? (
+                    <>
+                      <Check size={12} />
+                      <span>Done</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={11} />
+                      <span>Play</span>
+                    </>
+                  )}
+                </span>
+              </button>
+            );
+          })}
         </div>
+      </div>
 
-        {/* Ambient floating clouds / birds across upper cream sky */}
-        <div className="ambient-sky-layer" aria-hidden="true">
-          <svg className="sky-bird sky-bird--1" viewBox="0 0 36 16" fill="none">
-            <path d="M2 10 Q9 2 18 9 Q27 2 34 10" stroke="#7c7264" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-          <svg className="sky-bird sky-bird--2" viewBox="0 0 36 16" fill="none">
-            <path d="M2 10 Q9 3 18 9 Q27 3 34 10" stroke="#8a8072" strokeWidth="1.4" strokeLinecap="round" />
-          </svg>
-        </div>
-
-        {/* Subtle steam rising over Chai & Café building on map */}
-        <div className="map-steam-cluster" aria-hidden="true">
-          <span className="steam-wisp steam-wisp--1" />
-          <span className="steam-wisp steam-wisp--2" />
-          <span className="steam-wisp steam-wisp--3" />
-        </div>
-
-        {/* Subtle fountain shimmer in City Park on map */}
-        <div className="map-fountain-ripple" aria-hidden="true" />
-
-        {/* Playable Location Hotspots: Chai & Café, IT Office, City Park */}
+      {/* Bottom Quick-Launch Scenario Dock (accessible on desktop & 390px mobile) */}
+      <nav className="map-scene-dock" aria-label="Jaipur speaking scenes">
         {JAIPUR_LOCATIONS.map((loc) => {
+          const Icon = PIN_ICONS[loc.id] || Sparkles;
           const isDone = completedIds.includes(loc.id);
           return (
             <button
               key={loc.id}
               type="button"
-              className={`map-hotspot map-hotspot--playable ${isDone ? 'is-done' : ''}`}
-              style={{
-                left: loc.hotspot.left,
-                top: loc.hotspot.top,
-                '--accent': isDone ? '#16a34a' : loc.accent,
-              }}
+              className={`dock-scene-btn ${isDone ? 'is-done' : ''}`}
+              style={{ '--accent': isDone ? '#15803d' : loc.accent }}
               onClick={() => handlePlayableClick(loc)}
-              aria-label={`Enter ${loc.title}: ${loc.subtitle}`}
             >
-              <span className="hotspot-pulse" />
-              <span className={`hotspot-tag ${isDone ? 'is-done' : ''}`}>
-                {isDone ? (
-                  <>
-                    <Check size={12} />
-                    <span>Done</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles size={11} />
-                    <span>Play</span>
-                  </>
-                )}
+              <span className="dock-scene-btn__icon">
+                <Icon size={16} />
+              </span>
+              <span className="dock-scene-btn__copy">
+                <strong>{loc.title}</strong>
+                <small>{loc.subtitle}</small>
+              </span>
+              <span className={`dock-scene-btn__state ${isDone ? 'is-done' : ''}`}>
+                {isDone ? <Check size={13} /> : 'Enter'}
               </span>
             </button>
           );
         })}
-      </div>
+      </nav>
     </div>
   );
 }

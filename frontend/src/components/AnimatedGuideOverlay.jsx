@@ -1,29 +1,38 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Award, MapPin, Mic, Sparkles, X } from 'lucide-react';
 
 const STEPS = [
   {
-    title: '1. Choose a place & read your task',
-    body: 'Tap any highlighted pin on the map (like Chai & Café or IT Office). Each visit starts a brand-new conversation.',
+    title: '1. Enter a scene & read your mission',
+    body: 'Tap Chai & Café, IT Office, or City Park on the map (or dock below). Every session generates a fresh conversation.',
     icon: MapPin,
     spot: 'map',
   },
   {
-    title: '2. Speak → Hint → Hindi Coach → Solo Repeat',
-    body: 'Hold Mic to reply. Stuck? First you get a gentle Hint, then the Hindi Coach explains it word-by-word so you can say it again on your own — plus handle a surprise twist!',
+    title: '2. Speak → Hint → Mother-Tongue Rescue',
+    body: 'Hold Mic to reply. Freeze or slip into Hinglish? Your native coach breaks down the exact English line so you can repeat it solo!',
     icon: Mic,
     spot: 'speak',
   },
   {
-    title: '3. Report Card, Saved Sentences & Real-Life Task',
-    body: 'Finish the scene to see your Report Card, save tough sentences, earn +1 point, and take one small real-world challenge outside.',
+    title: '3. Report Card & Memory Palace',
+    body: 'Survive a live surprise twist to unlock your Sarvam Prism Report Card, spaced-recall cards, and +1 point.',
     icon: Award,
     spot: 'score',
   },
 ];
 
-export default function AnimatedGuideOverlay({ skillLabel, onFinish }) {
+export default function AnimatedGuideOverlay({ skillLabel, isStudioCity = false, onFinish }) {
   const [stepIdx, setStepIdx] = useState(0);
+  const [showSpotlight, setShowSpotlight] = useState(false);
+
+  useEffect(() => {
+    const update = () => setShowSpotlight(!isStudioCity && window.innerWidth >= 768);
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [isStudioCity]);
+
   const current = STEPS[stepIdx];
   const Icon = current.icon;
 
@@ -37,8 +46,9 @@ export default function AnimatedGuideOverlay({ skillLabel, onFinish }) {
 
   return (
     <div className="guide-overlay" role="dialog" aria-modal="true" aria-label="Interactive Guide">
-      {/* Animated spotlight ring pointing at the map or HUD */}
-      <div className={`guide-spotlight guide-spotlight--${current.spot}`} aria-hidden="true" />
+      {showSpotlight && (
+        <div className={`guide-spotlight guide-spotlight--${current.spot}`} aria-hidden="true" />
+      )}
 
       <div className="guide-card">
         <div className="guide-card__top">
@@ -71,7 +81,7 @@ export default function AnimatedGuideOverlay({ skillLabel, onFinish }) {
               Skip
             </button>
             <button type="button" className="primary-cta-sm" onClick={handleNext}>
-              {stepIdx < STEPS.length - 1 ? 'Next →' : 'Let’s Go!'}
+              {stepIdx < STEPS.length - 1 ? 'Next →' : 'Start Speaking'}
             </button>
           </div>
         </div>

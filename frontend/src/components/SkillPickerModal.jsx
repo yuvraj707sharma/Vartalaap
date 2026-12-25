@@ -1,4 +1,4 @@
-import { ArrowRight, Briefcase, Compass, MessageSquare, Mic } from 'lucide-react';
+import { ArrowRight, Briefcase, Compass, MessageSquare, Mic, Sparkles } from 'lucide-react';
 import { SKILLS } from '../scene/locations.js';
 
 const ICONS = {
@@ -12,14 +12,21 @@ export default function SkillPickerModal({ onSelectSkill }) {
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="skill-title">
       <div className="modal-card skill-picker-card">
-        <div className="tour-card__brand">
-          <img src="/vartalaap-logo.jpg" alt="Vartalaap" className="tour-card__logo" />
+        <div className="skill-picker-hero">
+          <div className="skill-picker-brand">
+            <img src="/vartalaap-logo.jpg" alt="Vartalaap" className="tour-card__logo" />
+            <div className="skill-picker-brand__meta">
+              <span className="sarvam-mini-badge">
+                <Sparkles size={11} /> Powered by Sarvam AI
+              </span>
+              <div className="skill-picker-title-tag">Voice-First Skill Simulator</div>
+            </div>
+          </div>
+          <h2 id="skill-title">What skill do you want to master today?</h2>
+          <p className="skill-picker-sub">
+            Step into real situations, survive live curveballs, and get rescued in your native tongue the moment you freeze.
+          </p>
         </div>
-        <div className="tour-card__eyebrow">Choose Your Practice Track</div>
-        <h2 id="skill-title">What skill do you want to learn today?</h2>
-        <p className="skill-picker-sub">
-          Pick a skill first — then we’ll open your city map and guide you through a live spoken task.
-        </p>
 
         <div className="skill-grid">
           {SKILLS.map((skill) => {
@@ -33,10 +40,13 @@ export default function SkillPickerModal({ onSelectSkill }) {
                 onClick={() => onSelectSkill(skill)}
               >
                 <div className="skill-option__icon">
-                  <Icon size={18} />
+                  <Icon size={19} />
                 </div>
                 <div className="skill-option__body">
-                  <span className="skill-option__city">{skill.cityLabel}</span>
+                  <div className="skill-option__meta">
+                    <span className="skill-option__city">{skill.cityLabel}</span>
+                    <span className="skill-option__badge">{skill.badge}</span>
+                  </div>
                   <strong>{skill.title}</strong>
                   <p>{skill.subtitle}</p>
                 </div>

@@ -215,93 +215,104 @@ export default function App() {
         />
       )}
 
-      {/* Floating Top-Center HUD */}
-      <div className="floating-hud">
-        <button
-          type="button"
-          className="hud-pill hud-pill--btn"
-          onClick={() => setShowSkillPicker(true)}
-          title="Switch Skill or City"
-        >
-          <span>{activeSkill.title}</span>
-          <ChevronDown size={14} />
-        </button>
+      {/* Unified Ink & Parchment Navigation Bar */}
+      <header className="app-topbar">
+        <div className="topbar-left">
+          <div className="topbar-brand">
+            <img src="/logo.svg" alt="Vartalaap" className="topbar-logo" />
+            <span className="topbar-wordmark">Vartalaap</span>
+          </div>
 
-        <label className="hud-pill hud-pill--lang" title="Choose your Native AI Coach language">
-          <Languages size={14} />
-          <select
-            className="hud-lang-select"
-            aria-label="Coach language"
-            value={coachLang}
-            onChange={(e) =>
-              setProfile((prev) => ({ ...prev, coachLang: e.target.value }))
-            }
+          <button
+            type="button"
+            className="hud-pill hud-pill--track"
+            onClick={() => setShowSkillPicker(true)}
+            title="Switch Skill or City"
           >
-            {COACH_LANGUAGES.map((lang) => (
-              <option key={lang.code} value={lang.code}>
-                {lang.name} ({lang.native})
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <button
-          type="button"
-          className="hud-pill hud-pill--btn"
-          onClick={() => setShowGuide(true)}
-        >
-          <HelpCircle size={15} />
-          <span>Guide</span>
-        </button>
-
-        <button
-          type="button"
-          className="hud-pill hud-pill--btn"
-          onClick={() => setShowSavedModal(true)}
-          title="Stuck-First Leitner Box & Phrasebook"
-        >
-          <Bookmark size={14} />
-          <span>
-            {(() => {
-              const due = profile.savedPhrases.filter(
-                (p) => (p.nextReviewAt || 0) <= Date.now()
-              ).length;
-              return due > 0 ? `${due} due` : profile.savedPhrases.length;
-            })()}
-          </span>
-        </button>
-
-        <div className="hud-pill hud-pill--score" title="Your speaking practice points">
-          <Trophy size={15} />
-          <span>
-            <b>{profile.points}</b> {profile.points === 1 ? 'pt' : 'pts'}
-          </span>
+            <span className="track-dot" style={{ background: activeSkill.accent }} />
+            <span>{activeSkill.title}</span>
+            <ChevronDown size={14} />
+          </button>
         </div>
 
-        {profile.completedIds.length > 0 && (
+        <div className="topbar-right">
+          <label className="hud-pill hud-pill--lang" title="Choose your Native AI Coach language">
+            <Languages size={14} />
+            <select
+              className="hud-lang-select"
+              aria-label="Coach language"
+              value={coachLang}
+              onChange={(e) =>
+                setProfile((prev) => ({ ...prev, coachLang: e.target.value }))
+              }
+            >
+              {COACH_LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.name} ({lang.native})
+                </option>
+              ))}
+            </select>
+          </label>
+
           <button
             type="button"
             className="hud-pill hud-pill--btn"
-            onClick={handleResetToday}
-            title="Reset today's checkmarks"
-            aria-label="Reset progress"
+            onClick={() => setShowSavedModal(true)}
+            title="Stuck-First Leitner Box & Phrasebook"
           >
-            <RotateCcw size={14} />
+            <Bookmark size={14} />
+            <span>
+              {(() => {
+                const due = profile.savedPhrases.filter(
+                  (p) => (p.nextReviewAt || 0) <= Date.now()
+                ).length;
+                return due > 0 ? `${due} due` : profile.savedPhrases.length;
+              })()}
+            </span>
           </button>
-        )}
-      </div>
 
-      {!activeLocation && !showSkillPicker && !showGuide && !showRealLifeNudge && !isStudioCity && (
-        <div className="map-prompt-pill">
-          Click <b>Chai &amp; Café</b>, <b>IT Office</b>, or <b>City Park</b> to start speaking
+          <div className="hud-pill hud-pill--score" title="Your speaking practice points">
+            <Trophy size={14} />
+            <span>
+              <b>{profile.points}</b> {profile.points === 1 ? 'pt' : 'pts'}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            className="hud-pill hud-pill--icon"
+            onClick={() => setShowGuide(true)}
+            title="Quick Guide"
+            aria-label="Open guide"
+          >
+            <HelpCircle size={15} />
+          </button>
+
+          {profile.completedIds.length > 0 && (
+            <button
+              type="button"
+              className="hud-pill hud-pill--icon"
+              onClick={handleResetToday}
+              title="Reset today's checkmarks"
+              aria-label="Reset progress"
+            >
+              <RotateCcw size={14} />
+            </button>
+          )}
         </div>
-      )}
+      </header>
+
+      <div className="sarvam-powered-badge" aria-label="Powered by Sarvam AI">
+        <span className="sarvam-powered-dot" />
+        <span>Powered by Sarvam AI</span>
+      </div>
 
       {showSkillPicker && <SkillPickerModal onSelectSkill={handleSelectSkill} />}
 
       {showGuide && (
         <AnimatedGuideOverlay
           skillLabel={activeSkill.title}
+          isStudioCity={isStudioCity}
           onFinish={handleFinishGuide}
         />
       )}
