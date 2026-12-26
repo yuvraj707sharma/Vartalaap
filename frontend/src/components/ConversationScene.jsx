@@ -469,7 +469,7 @@ export default function ConversationScene({
                 for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];
                 const rms = Math.sqrt(sum / samples.length);
                 const now = performance.now();
-                if (rms > 0.018) {
+                if (rms > 0.024) {
                   heardSpeech = true;
                   lastLoudAt = now;
                 } else if (heardSpeech && now - lastLoudAt > 1100) {
@@ -477,8 +477,13 @@ export default function ConversationScene({
                 }
               }, 110);
 
+              const maxTurnTimer = setTimeout(() => {
+                stopRecordingRef.current?.();
+              }, 25000);
+
               vadCleanupRef.current = () => {
                 clearInterval(timer);
+                clearTimeout(maxTurnTimer);
                 try { src.disconnect(); } catch {}
                 try { if (vadCtx.state !== 'closed') vadCtx.close(); } catch {}
               };
@@ -486,6 +491,11 @@ export default function ConversationScene({
           } catch {
             // Fall back to manual tap-to-stop if AudioContext is unavailable
           }
+        } else {
+          const maxHoldTimer = setTimeout(() => {
+            stopRecordingRef.current?.();
+          }, 25000);
+          vadCleanupRef.current = () => clearTimeout(maxHoldTimer);
         }
 
         if (rtClientRef.current?.isConnected() && rtClientRef.current.startStreamingMic(stream, location.id)) {

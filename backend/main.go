@@ -609,10 +609,11 @@ func extractJSONObject(raw string) string {
 
 func callSarvamChat(key string, msgs []map[string]string, maxTokens int) (string, error) {
 	chatBody, _ := json.Marshal(map[string]any{
-		"model":       "sarvam-105b-conversations",
-		"messages":    msgs,
-		"temperature": 0.65,
-		"max_tokens":  maxTokens,
+		"model":           "sarvam-105b-conversations",
+		"messages":        msgs,
+		"temperature":     0.65,
+		"max_tokens":      maxTokens,
+		"response_format": map[string]string{"type": "json_object"},
 	})
 
 	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/v2/chat/completions", bytes.NewReader(chatBody))
@@ -708,7 +709,7 @@ Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, lastNpc, stepGuidance, u
 func runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang coachLanguageSpec) (*TurnResponse, error) {
 	styleRule := fmt.Sprintf("Write tutorHindi STRICTLY in natural spoken %s using %s native script (NEVER Hindi unless %s is Hindi) so text-to-speech pronounces it natively! Warmly explain in 1-2 short sentences", coachLang.Name, coachLang.Name, coachLang.Name)
 	if coachLang.Code == "hi-IN" {
-		styleRule = `Write tutorHindi in warm casual Hindi (simple Roman Hinglish like "Sunn, ghabra mat! Unhone yeh pucha hai... ab English me aise bolo:")`
+		styleRule = `Write tutorHindi in warm natural conversational Hindi using Devanagari script for Hindi words and Latin script for English words (e.g. "सुनो, घबराओ मत! उन्होंने पूछा कि आप क्या order करना चाहेंगे। अब English में ऐसे बोलो:") so Hindi-English speech sounds completely natural.`
 	}
 	taskRule := fmt.Sprintf("CRITICAL TASK RULE: The learner's EXACT required task is: %q. Your suggestedEnglish MUST accomplish THAT exact task verbatim (for example, if the task is 'Order a cold coffee with less sugar', order a cold coffee with less sugar — NEVER suggest cappuccino, tea, or a different item!).", goal)
 	if step > 0 {
@@ -751,15 +752,35 @@ Return ONLY valid JSON:
 	}, nil
 }
 
+func defaultSceneTwist(sceneID string) string {
+	switch sceneID {
+	case "office":
+		return "Interesting project! Quick curveball though: why would someone use your app instead of a normal chatbot?"
+	case "park":
+		return "I can help! Just a heads-up though, the east park gate is closed for repairs today — do you mind taking the slightly longer side lane?"
+	case "public_speaking":
+		return "Great opening! Quick audience question: how do you keep users coming back after day three?"
+	case "debate":
+		return "Fair opening! Yet AI tutors never get tired and scale to millions — why keep human teachers at the center?"
+	case "networking":
+		return "Oh nice! Funny coincidence, I have to run in two minutes — give me the 1-line version of why your work matters!"
+	default:
+		return "Oh! Sorry, we just ran out of that — would you like a close alternative from our menu instead?"
+	}
+}
+
 func runSarvamNPCTurn(key string, reqData TurnRequest, brief, twist, userPrompt string, msgs []map[string]string, coachLang coachLanguageSpec) (*TurnResponse, error) {
 	if reqData.Step == 0 {
 		sys := fmt.Sprintf(`%s
-Variation seed: %d. The learner just responded clearly in English. Reply naturally in 1-2 short punchy sentences AND naturally deliver this surprise twist: %q.
-Return ONLY valid JSON: {"npcReply": "..."}`, brief, reqData.SessionSeed, twist)
+Variation seed: %d. The learner just spoke in English: %q.
+CRITICAL CONVERSATION RULES:
+1. Respond DIRECTLY and naturally to what the learner ACTUALLY just said/ordered/asked (for example, if they ordered hot chocolate and chips, respond accurately about hot chocolate and chips — never invent an unrelated item!).
+2. Keep it to 1-2 short spoken sentences and naturally weave in a realistic curveball/follow-up inspired by: %q.
+Return ONLY valid JSON: {"npcReply": "..."}`, brief, reqData.SessionSeed, userPrompt, twist)
 		fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
 		fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
 
-		rawContent, err := callSarvamChat(key, fullMsgs, 160)
+		rawContent, err := callSarvamChat(key, fullMsgs, 200)
 		if err != nil {
 			return nil, err
 		}
@@ -783,52 +804,94 @@ Return ONLY valid JSON: {"npcReply": "..."}`, brief, reqData.SessionSeed, twist)
 		}, nil
 	}
 
+	mustWrapUp := reqData.Step >= 2
+	wrapGuidance := `If the learner cleanly answered your question/curveball and the conversation has reached a natural conclusion, set "shouldComplete": true and generate "reportCard". If you are asking another follow-up question that still needs their reply (like "Would you like two cups of hot chocolate instead?"), set "shouldComplete": false and omit "reportCard".`
+	if mustWrapUp {
+		wrapGuidance = `This is the closing turn: set "shouldComplete": true, wrap up warmly in 1-2 sentences, and include the full "reportCard".`
+	}
+
 	sys := fmt.Sprintf(`%s
-The learner handled your surprise twist cleanly! Reply warmly in 1-2 short sentences to wrap up, and generate a concise Report Card.
-Return ONLY valid JSON:
+Respond directly and accurately to the learner's latest reply: %q.
+%s
+Return ONLY valid JSON matching:
 {
   "npcReply": "...",
+  "shouldComplete": true,
   "reportCard": {
     "clarityScore": 8,
     "confidenceScore": 9,
-    "strength": "one concise strength",
+    "strength": "one concise strength grounded in what the learner actually said",
     "improvementTip": "one concise practical tip",
-    "beforeLine": "short quote of what the learner actually said earlier",
+    "beforeLine": "short quote of what the learner actually said",
     "afterLine": "a sharper, confident English version of that same reply",
-    "consistencyVerdict": "1-sentence check on whether they held their stance under the surprise twist",
+    "consistencyVerdict": "1-sentence check on how calmly and consistently they handled the twist",
     "difficultSentences": [{"english": "...", "hindi": "natural translation in %s"}],
     "realLifeTask": "one small real-world challenge today"
   }
-}`, brief, coachLang.Name)
+}`, brief, userPrompt, wrapGuidance, coachLang.Name)
 	fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
 	fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
 
-	rawContent, err := callSarvamChat(key, fullMsgs, 460)
+	rawContent, err := callSarvamChat(key, fullMsgs, 720)
 	if err != nil {
 		return nil, err
 	}
 	var parsed struct {
-		NpcReply   string      `json:"npcReply"`
-		ReportCard *ReportCard `json:"reportCard"`
+		NpcReply       string      `json:"npcReply"`
+		ShouldComplete *bool       `json:"shouldComplete"`
+		ReportCard     *ReportCard `json:"reportCard"`
 	}
-	if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || parsed.ReportCard == nil {
-		return nil, fmt.Errorf("invalid completion json: %s", rawContent)
+	if uErr := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); uErr != nil || strings.TrimSpace(parsed.NpcReply) == "" {
+		// Never throw away a valid plain-text Sarvam NPC reply!
+		cleanPlain := strings.TrimSpace(rawContent)
+		if cleanPlain == "" || strings.HasPrefix(cleanPlain, "{") {
+			return nil, fmt.Errorf("invalid completion json: %s", rawContent)
+		}
+		fb := localFallbackTurn(reqData)
+		if !mustWrapUp {
+			return &TurnResponse{
+				Mode:          "npc",
+				NpcReply:      cleanPlain,
+				NextHelpLevel: 0,
+				NextStep:      reqData.Step + 1,
+				Completed:     false,
+				Engine:        "sarvam",
+			}, nil
+		}
+		return &TurnResponse{
+			Mode:          "npc",
+			NpcReply:      cleanPlain,
+			NextHelpLevel: 0,
+			NextStep:      reqData.Step + 1,
+			Completed:     true,
+			ReportCard:    fb.ReportCard,
+			Engine:        "sarvam",
+		}, nil
+	}
+
+	complete := mustWrapUp || (parsed.ShouldComplete != nil && *parsed.ShouldComplete && parsed.ReportCard != nil)
+	if !complete && parsed.ReportCard != nil && parsed.ShouldComplete == nil {
+		complete = true
+	}
+	if complete && parsed.ReportCard == nil {
+		fb := localFallbackTurn(reqData)
+		parsed.ReportCard = fb.ReportCard
 	}
 	return &TurnResponse{
 		Mode:          "npc",
 		NpcReply:      parsed.NpcReply,
 		NextHelpLevel: 0,
-		NextStep:      2,
-		Completed:     true,
+		NextStep:      reqData.Step + 1,
+		Completed:     complete,
 		ReportCard:    parsed.ReportCard,
 		Engine:        "sarvam",
 	}, nil
 }
 
 func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
-	twist := reqData.TwistPrompt
+	twist := strings.TrimSpace(reqData.TwistPrompt)
 	if twist == "" {
-		twist = "Oh! Sorry sir, our cold coffee blender just stopped working. Would you like an iced Americano or hot masala chai instead?"
+		twist = defaultSceneTwist(reqData.SceneID)
 	}
 	goal := strings.TrimSpace(reqData.Goal)
 	if goal == "" {
@@ -1407,36 +1470,55 @@ func handleVoiceTurn(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func pickTTSSpeaker(role, sceneID, coachLang string) (speaker string, lang string, pace float64) {
+type voiceProfile struct {
+	Speaker string
+	Lang    string
+	Pace    float64
+	Pitch   float64
+}
+
+func pickVoiceProfile(role, sceneID, coachLang string) voiceProfile {
 	if role == "tutor" {
 		spec := resolveCoachLanguage(coachLang)
-		return spec.Speaker, spec.TTSCode, 1.02
+		return voiceProfile{Speaker: spec.Speaker, Lang: spec.TTSCode, Pace: 1.01, Pitch: 0.03}
 	}
 	switch sceneID {
 	case "office":
-		return "dev_en_conversational", "en-IN", 1.04
+		// Crisp & confident interviewer voice
+		return voiceProfile{Speaker: "dev_en_conversational", Lang: "en-IN", Pace: 1.03, Pitch: 0.0}
 	case "park":
-		return "roopa_en_conversational", "en-IN", 1.04
+		// Cheerful & energetic social voice
+		return voiceProfile{Speaker: "sunny_en_social", Lang: "en-IN", Pace: 1.04, Pitch: 0.04}
 	case "debate":
-		return "dev_en_conversational", "en-IN", 1.06
+		// Strong, bold, commanding voice for debating
+		return voiceProfile{Speaker: "shubh_en_ads", Lang: "en-IN", Pace: 1.03, Pitch: -0.10}
 	case "networking":
-		return "aparna_en_companion", "en-IN", 1.04
+		// Playful, upbeat teenage/youthful energy for networking
+		return voiceProfile{Speaker: "ritu_en_reels", Lang: "en-IN", Pace: 1.07, Pitch: 0.14}
 	case "public_speaking":
-		return "kalpit_en_edtech", "en-IN", 1.04
+		// Cheerful & confident host/audience voice
+		return voiceProfile{Speaker: "ishita_en_social", Lang: "en-IN", Pace: 1.04, Pitch: 0.05}
 	default:
-		return "simran_en_conversation", "en-IN", 1.04
+		// Cheerful & warm cafe barista voice
+		return voiceProfile{Speaker: "simran_en_sales", Lang: "en-IN", Pace: 1.04, Pitch: 0.04}
 	}
 }
 
+func pickTTSSpeaker(role, sceneID, coachLang string) (speaker string, lang string, pace float64) {
+	vp := pickVoiceProfile(role, sceneID, coachLang)
+	return vp.Speaker, vp.Lang, vp.Pace
+}
+
 func synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneID, coachLang string) ([]byte, string, string, bool, error) {
-	speaker, defaultLang, pace := pickTTSSpeaker(role, sceneID, coachLang)
+	vp := pickVoiceProfile(role, sceneID, coachLang)
+	speaker, defaultLang, pace, pitch := vp.Speaker, vp.Lang, vp.Pace, vp.Pitch
 	lang := languageCode
 	if lang == "" {
 		lang = defaultLang
 	}
 
 	trimmed := strings.TrimSpace(text)
-	cacheKey := speaker + "|" + lang + "|" + trimmed
+	cacheKey := fmt.Sprintf("%s|%s|%.2f|%s", speaker, lang, pitch, trimmed)
 	if len([]rune(trimmed)) <= 180 {
 		if cached, ok := getCachedTTS(cacheKey); ok {
 			return cached.audio, cached.speaker, cached.lang, true, nil
@@ -1444,13 +1526,15 @@ func synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneI
 	}
 
 	body, _ := json.Marshal(map[string]any{
-		"text":               text,
-		"language_code":      lang,
-		"model":              "bulbul:v4-flash",
-		"speaker":            speaker,
-		"pace":               pace,
-		"speech_sample_rate": 22050,
-		"output_audio_codec": "mp3",
+		"text":                 text,
+		"language_code":        lang,
+		"model":                "bulbul:v4-flash",
+		"speaker":              speaker,
+		"pace":                 pace,
+		"pitch":                pitch,
+		"enable_preprocessing": true,
+		"speech_sample_rate":   22050,
+		"output_audio_codec":   "mp3",
 	})
 
 	req, err := http.NewRequest(http.MethodPost, sarvamBaseURL+"/text-to-speech/stream", bytes.NewReader(body))
@@ -1599,7 +1683,8 @@ func handleTTSStream(w http.ResponseWriter, r *http.Request) {
 	if coachLang == "" && reqData.Role == "tutor" {
 		coachLang = reqData.LanguageCode
 	}
-	speaker, defaultLang, pace := pickTTSSpeaker(reqData.Role, reqData.SceneID, coachLang)
+	vp := pickVoiceProfile(reqData.Role, reqData.SceneID, coachLang)
+	speaker, defaultLang, pace, pitch := vp.Speaker, vp.Lang, vp.Pace, vp.Pitch
 	lang := reqData.LanguageCode
 	if lang == "" {
 		lang = defaultLang
@@ -1611,13 +1696,15 @@ func handleTTSStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body, _ := json.Marshal(map[string]any{
-		"text":               reqData.Text,
-		"language_code":      lang,
-		"model":              "bulbul:v4-flash",
-		"speaker":            speaker,
-		"pace":               pace,
-		"speech_sample_rate": 22050,
-		"output_audio_codec": "mp3",
+		"text":                 reqData.Text,
+		"language_code":        lang,
+		"model":                "bulbul:v4-flash",
+		"speaker":              speaker,
+		"pace":                 pace,
+		"pitch":                pitch,
+		"enable_preprocessing": true,
+		"speech_sample_rate":   22050,
+		"output_audio_codec":   "mp3",
 	})
 
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, sarvamBaseURL+"/text-to-speech/stream", bytes.NewReader(body))

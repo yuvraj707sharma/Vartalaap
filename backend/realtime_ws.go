@@ -181,7 +181,8 @@ func streamSarvamTTSWS(ctx context.Context, key, text, role, langCode, sceneID, 
 		return false
 	}
 
-	speaker, defaultLang, pace := pickTTSSpeaker(role, sceneID, coachLang)
+	vp := pickVoiceProfile(role, sceneID, coachLang)
+	speaker, defaultLang, pace, pitch := vp.Speaker, vp.Lang, vp.Pace, vp.Pitch
 	lang := langCode
 	if lang == "" {
 		lang = defaultLang
@@ -201,11 +202,13 @@ func streamSarvamTTSWS(ctx context.Context, key, text, role, langCode, sceneID, 
 	_ = conn.WriteJSON(map[string]any{
 		"type": "config",
 		"data": map[string]any{
-			"language_code":      lang,
-			"speaker":            speaker,
-			"speech_sample_rate": 22050,
-			"output_audio_codec": "mp3",
-			"pace":               pace,
+			"language_code":        lang,
+			"speaker":              speaker,
+			"speech_sample_rate":   22050,
+			"output_audio_codec":   "mp3",
+			"pace":                 pace,
+			"pitch":                pitch,
+			"enable_preprocessing": true,
 		},
 	})
 	_ = conn.WriteJSON(map[string]any{
