@@ -16,6 +16,7 @@ import {
 } from './scene/locations.js';
 import { prefetchVoice, unlockVoiceAudio } from './utils/voice.js';
 import './App.css';
+import './theme.css';
 
 const STORAGE_KEY = 'vartalaap_profile_v2';
 const REAL_LIFE_MINUTES_MS = 12 * 60 * 1000;
@@ -302,7 +303,12 @@ export default function App() {
         </div>
       </header>
 
-      {showSkillPicker && <SkillPickerModal onSelectSkill={handleSelectSkill} />}
+      {showSkillPicker && (
+        <SkillPickerModal
+          onSelectSkill={handleSelectSkill}
+          onClose={profile.selectedSkillId ? () => setShowSkillPicker(false) : null}
+        />
+      )}
 
       {showGuide && (
         <AnimatedGuideOverlay
@@ -340,7 +346,7 @@ export default function App() {
           completedCount={profile.completedIds.length}
           latestTask={latestRealLifeTask}
           onClose={() => setShowRealLifeNudge(false)}
-          onResetToday={handleResetToday}
+          onResetToday={() => setShowRealLifeNudge(false)}
         />
       )}
     </div>

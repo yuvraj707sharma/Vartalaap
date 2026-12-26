@@ -1,0 +1,410 @@
+/* Vartalaap theme: indigo block-print ink on warm paper. Import after App.css. */
+:root {
+  --paper: #f7f1e1;
+  --card: #fffdf7;
+  --ink: #1d2140;
+  --muted: #555a75;
+  --line: #d9d0b8;
+  --indigo: #2c3a8f;
+  --marigold: #f2a900;
+  --done: #1b7048;
+  --display: 'Baloo 2', system-ui, sans-serif;
+  --body: 'Mukta', system-ui, sans-serif;
+}
+
+html,
+body,
+#root {
+  font-family: var(--body);
+  background: var(--paper);
+}
+
+.app-root {
+  color: var(--ink);
+  width: 100%;
+  background: var(--paper);
+}
+
+.app-root :is(button, select, input) {
+  font-family: var(--body);
+}
+
+.app-root :is(h1, h2, h3, .topbar-wordmark, .scene-badge) {
+  font-family: var(--display);
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+.app-root :is(button, select, label):focus-visible,
+.app-root label:focus-within {
+  outline: 3px solid var(--marigold);
+  outline-offset: 2px;
+}
+
+.app-root :is(.tour-card__eyebrow, .hint-banner__label, .mission-strip__label) {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.875rem;
+}
+
+/* Warm Paper Top Navigation & Block-Print Controls */
+.app-root .app-topbar {
+  background: rgba(255, 253, 247, 0.94);
+  border: 1.5px solid var(--ink);
+  box-shadow: 0 3px 0 rgba(29, 33, 64, 0.14);
+}
+
+.app-root .hud-pill {
+  min-height: 44px;
+  background: var(--card);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 0 2px 0 var(--ink);
+  font-size: 0.95rem;
+}
+
+.app-root .hud-pill--track {
+  background: var(--indigo);
+  color: var(--card);
+  border-color: var(--ink);
+}
+
+.app-root .hud-pill--score {
+  background: var(--paper);
+  font-family: var(--display);
+}
+
+.app-root .hud-pill--icon {
+  min-width: 44px;
+  justify-content: center;
+}
+
+.app-root :is(.primary-cta, .primary-cta-sm, .studio-card__cta) {
+  min-height: 44px;
+  background: var(--indigo);
+  color: var(--card);
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 0 3px 0 var(--ink);
+  font-weight: 700;
+}
+
+.app-root :is(.ghost-btn, .ghost-btn-sm, .hint-escalate-btn, .handsfree-toggle-btn, .controls-hint-btn, .back-btn) {
+  min-height: 44px;
+  border-radius: 10px;
+}
+
+.app-root .controls-hint-btn {
+  background: #fef6df;
+  border: 1.5px solid var(--ink);
+  color: var(--ink);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.app-root .handsfree-toggle-btn {
+  background: var(--card);
+  border: 1.5px solid var(--ink);
+  color: var(--ink);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.app-root .handsfree-toggle-btn.is-active {
+  background: #e5f5ec;
+  color: var(--done);
+  border-color: var(--done);
+}
+
+.app-root .mic-hold-btn,
+.app-root .mic-hold-btn--full {
+  min-height: 54px;
+  height: 54px;
+  background: var(--indigo);
+  color: var(--card);
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 0 4px 0 var(--ink);
+  font-size: 1.05rem;
+  font-weight: 700;
+  touch-action: none;
+}
+
+.app-root .mic-hold-btn:active:not(:disabled),
+.app-root .mic-hold-btn--full:active:not(:disabled) {
+  translate: 0 3px;
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.app-root .mic-hold-btn.is-recording,
+.app-root .mic-hold-btn--full.is-recording {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+/* Modals, Skill Picker & Paper Surfaces */
+.app-root :is(.modal-card, .guide-card) {
+  background: var(--card);
+  border: 1.5px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 0 6px 0 rgb(29 33 64 / 0.25);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+
+.app-root .skill-picker-card {
+  position: relative;
+}
+
+.app-root .skill-picker-hero {
+  background: var(--paper);
+  color: var(--ink);
+  border-bottom: 1.5px solid var(--line);
+}
+
+.app-root .skill-picker-hero h2 {
+  color: var(--ink);
+}
+
+.app-root .skill-picker-sub,
+.app-root .skill-picker-title-tag {
+  color: var(--muted);
+}
+
+.app-root .sarvam-mini-badge {
+  background: var(--card);
+  color: var(--indigo);
+  border: 1px solid var(--line);
+}
+
+.app-root .skill-option {
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-left: 6px solid var(--accent);
+  border-radius: 12px;
+  box-shadow: none;
+  text-align: left;
+}
+
+.app-root .skill-option:hover {
+  border-color: var(--ink);
+  border-left-color: var(--accent);
+}
+
+.app-root .picker-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* Scene Frame, Header, Chat & Coach Rescue Card */
+.app-root .scene-shell {
+  background: var(--paper);
+  border: 1.5px solid var(--ink);
+  box-shadow: 0 10px 0 rgb(29 33 64 / 0.2);
+}
+
+.app-root .scene-header {
+  background: var(--indigo);
+  color: var(--card);
+  border-bottom: 1.5px solid var(--ink);
+}
+
+.app-root .scene-badge {
+  background: rgba(255, 253, 247, 0.14);
+  color: var(--card);
+  border-color: rgba(255, 253, 247, 0.26);
+}
+
+.app-root .scene-step-counter {
+  background: rgba(255, 253, 247, 0.16);
+  color: var(--card);
+  border-color: rgba(255, 253, 247, 0.25);
+}
+
+.app-root .mission-strip {
+  background: var(--card);
+  border: 0;
+  border-bottom: 1.5px solid var(--line);
+}
+
+.app-root .mission-strip__label {
+  color: var(--card);
+  background: var(--indigo);
+  border-radius: 6px;
+}
+
+.app-root .chat-bubble {
+  border-radius: 14px;
+  box-shadow: none;
+  border: 1.5px solid var(--line);
+  font-size: 1.04rem;
+  line-height: 1.55;
+  user-select: text;
+}
+
+.app-root .chat-bubble--user {
+  background: var(--indigo);
+  color: var(--card);
+  border-color: var(--ink);
+}
+
+.app-root .chat-bubble--user .chat-bubble__meta {
+  color: rgba(255, 253, 247, 0.78);
+}
+
+/* Light Paper Coach Card with High-Contrast Indigo/Ink Text */
+.app-root .tutor-popup {
+  border-radius: 14px;
+  box-shadow: 0 4px 0 rgb(29 33 64 / 0.14);
+  border: 1.5px solid var(--ink);
+  border-top: 6px solid var(--marigold);
+  background: var(--card);
+  color: var(--ink);
+}
+
+.app-root .tutor-popup__head,
+.app-root .tutor-popup__badge {
+  color: var(--indigo);
+}
+
+.app-root .tutor-popup__close {
+  color: var(--muted);
+}
+
+.app-root .tutor-popup__hindi {
+  color: var(--ink);
+  font-size: 1.1rem;
+  line-height: 1.6;
+  user-select: text;
+}
+
+.app-root .tutor-popup__english {
+  background: var(--paper);
+  border: 1.5px solid var(--line);
+  color: var(--ink);
+  font-size: 1.08rem;
+  line-height: 1.55;
+  user-select: text;
+}
+
+.app-root .tutor-popup__english span {
+  color: var(--ink);
+}
+
+.app-root .tutor-popup .hear-btn {
+  background: var(--indigo);
+  color: var(--card);
+}
+
+.app-root .tutor-popup .word-chip {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+
+.app-root .tutor-popup .word-chip strong {
+  color: var(--ink);
+}
+
+.app-root .tutor-popup .word-chip span {
+  color: var(--muted);
+}
+
+.app-root .tutor-popup .try-line-btn {
+  background: var(--marigold);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.app-root .tutor-popup .try-line-btn:hover {
+  background: #e29d00;
+}
+
+.app-root .hint-banner {
+  border-radius: 12px;
+  box-shadow: none;
+  border: 1.5px solid var(--ink);
+  background: var(--card);
+}
+
+.app-root .hint-banner__label {
+  color: var(--indigo);
+  font-weight: 700;
+}
+
+.app-root .scene-controls {
+  background: var(--paper);
+  border-top: 1.5px solid var(--line);
+}
+
+.app-root .hotspot-tag {
+  background: var(--ink);
+  color: var(--card);
+  border: 1.5px solid rgba(255, 253, 247, 0.35);
+}
+
+.app-root .hotspot-tag.is-done {
+  background: var(--done);
+}
+
+.app-root :is(.done-badge, .done-badge-lg, .solo-badge) {
+  color: var(--done);
+}
+
+/* Crop baked-in SVG corner titles cleanly without breaking percentage overlays */
+.app-root .svg-map-artwork {
+  clip-path: polygon(34% 0, 100% 0, 100% 100%, 0 100%, 0 24%, 34% 24%);
+}
+
+.app-root .svg-logo-patch--map {
+  display: none;
+}
+
+.app-root .scene-visual-wrap {
+  overflow: hidden;
+}
+
+.app-root :is(.scene-visual-frame.is-cafe, .scene-visual-frame.is-office) {
+  clip-path: inset(15% 18% 13%);
+  scale: 1.45;
+}
+
+@media (max-width: 640px) {
+  .app-root .topbar-wordmark {
+    display: none;
+  }
+
+  .app-root .app-topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .app-root .topbar-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .app-root .mic-hold-btn,
+  .app-root .mic-hold-btn--full {
+    min-height: 48px;
+    height: 48px;
+    font-size: 0.96rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
