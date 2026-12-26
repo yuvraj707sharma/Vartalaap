@@ -3,20 +3,20 @@ import { Award, MapPin, Mic, Sparkles, X } from 'lucide-react';
 
 const STEPS = [
   {
-    title: '1. Enter a scene & read your mission',
-    body: 'Tap Chai & Café, IT Office, or City Park on the map (or dock below). Every session generates a fresh conversation.',
+    title: 'Pick a place',
+    body: 'Choose a place and read your task. The conversation changes each visit.',
     icon: MapPin,
     spot: 'map',
   },
   {
-    title: '2. Speak → Hint → Mother-Tongue Rescue',
-    body: 'Hold Mic to reply. Freeze or slip into Hinglish? Your native coach breaks down the exact English line so you can repeat it solo!',
+    title: 'Hold the mic and speak',
+    body: 'Stuck? Ask for a hint. Your coach explains the line, then you say it on your own.',
     icon: Mic,
     spot: 'speak',
   },
   {
-    title: '3. Report Card & Memory Palace',
-    body: 'Survive a live surprise twist to unlock your Sarvam Prism Report Card, spaced-recall cards, and +1 point.',
+    title: 'See how you did',
+    body: 'Handle one surprise to get your report card, saved phrases and 1 point.',
     icon: Award,
     spot: 'score',
   },
@@ -81,7 +81,7 @@ export default function AnimatedGuideOverlay({ skillLabel, isStudioCity = false,
               Skip
             </button>
             <button type="button" className="primary-cta-sm" onClick={handleNext}>
-              {stepIdx < STEPS.length - 1 ? 'Next →' : 'Start Speaking'}
+              {stepIdx < STEPS.length - 1 ? 'Next' : 'Start Speaking'}
             </button>
           </div>
         </div>

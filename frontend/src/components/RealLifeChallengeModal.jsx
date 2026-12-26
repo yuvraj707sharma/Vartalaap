@@ -46,7 +46,7 @@ export default function RealLifeChallengeModal({
             Got It — See You Tomorrow!
           </button>
           <button type="button" className="ghost-btn" onClick={onResetToday}>
-            Practice Another Scene
+            Keep practising
           </button>
         </div>
       </div>
