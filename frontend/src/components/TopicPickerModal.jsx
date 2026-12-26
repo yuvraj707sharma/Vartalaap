@@ -86,6 +86,7 @@ export default function TopicPickerModal({ module, profile, onClose, onLaunch })
         body: JSON.stringify({
           sceneId: module.id,
           topic: finalTopic,
+          userName: profile?.name || '',
           nativeLang: profile?.nativeLang || 'hi-IN',
           targetLang: profile?.targetLang || 'en-IN',
         }),
@@ -96,6 +97,7 @@ export default function TopicPickerModal({ module, profile, onClose, onLaunch })
       }
       onLaunch(module, brief);
     } catch {
+      const learner = (profile?.name || '').trim() || 'friend';
       // Graceful offline fallback brief so launch never dead-ends
       onLaunch(module, {
         topic: finalTopic,
@@ -103,8 +105,8 @@ export default function TopicPickerModal({ module, profile, onClose, onLaunch })
         bullets: [],
         openingLine:
           module.id === 'learn_skill'
-            ? `Arre wah! Chalo "${finalTopic}" ko ekdum seedhe Desi style me samajhte hain—pehle batao, tumne iske baare me kya suna hai?`
-            : `Welcome! Today's topic is "${finalTopic}". Give me your opening thoughts in 1–2 sentences!`,
+            ? `Arre wah ${learner}! Chalo "${finalTopic}" ko ekdum seedhe Desi style me samajhte hain—pehle batao, tumne iske baare me kya suna hai?`
+            : `Welcome ${learner}! Today's topic is "${finalTopic}". Give me your opening thoughts in 1–2 sentences!`,
         goal: `Explore and discuss: ${finalTopic}`,
         speakerName: module.npcName,
         speakerGender: 'female',

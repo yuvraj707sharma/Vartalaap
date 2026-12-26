@@ -56,6 +56,7 @@ type ReportCard struct {
 
 type TurnRequest struct {
 	SceneID            string    `json:"sceneId"`
+	UserName           string    `json:"userName,omitempty"`
 	Goal               string    `json:"goal,omitempty"`
 	History            []Message `json:"history"`
 	UserText           string    `json:"userText"`
@@ -64,9 +65,10 @@ type TurnRequest struct {
 	Step               int       `json:"step"`
 	TurnCount          int       `json:"turnCount,omitempty"`
 	FinishSession      bool      `json:"finishSession,omitempty"`
-	HelpLevel          int       `json:"helpLevel"`      // 0 = none, 1 = hint shown, 2 = full coach shown
-	MustRepeatSolo     bool      `json:"mustRepeatSolo"` // true when user must repeat without seeing coach text
-	TwistPrompt        string    `json:"twistPrompt"`    // randomized surprise for this session
+	HelpLevel          int       `json:"helpLevel"`       // 0 = none, 1 = hint shown, 2 = full coach shown
+	MustRepeatSolo     bool      `json:"mustRepeatSolo"`  // true when user must repeat without seeing coach text
+	RehearsalTarget    string    `json:"rehearsalTarget"` // non-empty when practicing word-by-word with Coach first
+	TwistPrompt        string    `json:"twistPrompt"`     // randomized surprise for this session
 	SessionSeed        int64     `json:"sessionSeed"`
 	IncludeAudio       bool      `json:"includeAudio,omitempty"`
 	CoachLang          string    `json:"coachLang,omitempty"`  // backward-compat alias for NativeLang
@@ -78,31 +80,35 @@ type TurnRequest struct {
 }
 
 type TurnResponse struct {
-	Mode             string      `json:"mode"` // "npc", "hint", or "tutor"
-	Transcript       string      `json:"transcript,omitempty"`
-	NpcReply         string      `json:"npcReply,omitempty"`
-	HintText         string      `json:"hintText,omitempty"`
-	TutorHindi       string      `json:"tutorHindi,omitempty"`
-	SuggestedEnglish string      `json:"suggestedEnglish,omitempty"`
-	WordByWord       []WordHint  `json:"wordByWord,omitempty"`
-	MustRepeatSolo   bool        `json:"mustRepeatSolo"`
-	NextHelpLevel    int         `json:"nextHelpLevel"`
-	IsSurprise       bool        `json:"isSurprise"`
-	NextStep         int         `json:"nextStep"`
-	Completed        bool        `json:"completed"`
-	ReportCard       *ReportCard `json:"reportCard,omitempty"`
-	Engine           string      `json:"engine"` // "sarvam" or "local"
-	ComposureScore   int         `json:"composureScore,omitempty"`
-	StanceSignal     string      `json:"stanceSignal,omitempty"`
-	SpeakerName      string      `json:"speakerName,omitempty"`
-	SpeakerGender    string      `json:"speakerGender,omitempty"`
-	SpeakerRole      string      `json:"speakerRole,omitempty"`
-	AudioBase64      string      `json:"audioBase64,omitempty"`
-	AudioFormat      string      `json:"audioFormat,omitempty"`
-	AudioMimeType    string      `json:"audioMimeType,omitempty"`
-	AudioSpeaker     string      `json:"audioSpeaker,omitempty"`
-	AudioModel       string      `json:"audioModel,omitempty"`
-	LatencyMs        int64       `json:"latencyMs,omitempty"`
+	Mode             string        `json:"mode"` // "npc", "hint", "tutor", or "coach_praise"
+	Transcript       string        `json:"transcript,omitempty"`
+	NpcReply         string        `json:"npcReply,omitempty"`
+	HintText         string        `json:"hintText,omitempty"`
+	TutorHindi       string        `json:"tutorHindi,omitempty"`
+	SuggestedEnglish string        `json:"suggestedEnglish,omitempty"`
+	WordByWord       []WordHint    `json:"wordByWord,omitempty"`
+	MustRepeatSolo   bool          `json:"mustRepeatSolo"`
+	RehearsalActive  bool          `json:"rehearsalActive,omitempty"`
+	RehearsalPassed  bool          `json:"rehearsalPassed,omitempty"`
+	RehearsalTarget  string        `json:"rehearsalTarget,omitempty"`
+	Quiz             *QuizQuestion `json:"quiz,omitempty"`
+	NextHelpLevel    int           `json:"nextHelpLevel"`
+	IsSurprise       bool          `json:"isSurprise"`
+	NextStep         int           `json:"nextStep"`
+	Completed        bool          `json:"completed"`
+	ReportCard       *ReportCard   `json:"reportCard,omitempty"`
+	Engine           string        `json:"engine"` // "sarvam" or "local"
+	ComposureScore   int           `json:"composureScore,omitempty"`
+	StanceSignal     string        `json:"stanceSignal,omitempty"`
+	SpeakerName      string        `json:"speakerName,omitempty"`
+	SpeakerGender    string        `json:"speakerGender,omitempty"`
+	SpeakerRole      string        `json:"speakerRole,omitempty"`
+	AudioBase64      string        `json:"audioBase64,omitempty"`
+	AudioFormat      string        `json:"audioFormat,omitempty"`
+	AudioMimeType    string        `json:"audioMimeType,omitempty"`
+	AudioSpeaker     string        `json:"audioSpeaker,omitempty"`
+	AudioModel       string        `json:"audioModel,omitempty"`
+	LatencyMs        int64         `json:"latencyMs,omitempty"`
 }
 
 type TTSRequest struct {
@@ -534,11 +540,16 @@ func defaultSceneGoal(sceneID string) string {
 	}
 }
 
-func sceneBrief(sceneID, goal, twist, targetLangName, nativeLangName, customTopic, liveContext string) string {
+func sceneBrief(sceneID, userName, goal, twist, targetLangName, nativeLangName, customTopic, liveContext string) string {
 	topicClause := ""
 	if strings.TrimSpace(customTopic) != "" {
 		topicClause = fmt.Sprintf(" Active topic/skill: %q.", customTopic)
 	}
+	learnerName := strings.TrimSpace(userName)
+	if learnerName == "" {
+		learnerName = "friend"
+	}
+	nameClause := fmt.Sprintf(" Learner's name: %q (address them warmly by name naturally where appropriate).", learnerName)
 	liveClause := ""
 	if strings.TrimSpace(liveContext) != "" {
 		liveClause = fmt.Sprintf(" Real-world live facts (Wikipedia/Google News) to weave in naturally:\n%s\n", liveContext)
@@ -547,19 +558,19 @@ func sceneBrief(sceneID, goal, twist, targetLangName, nativeLangName, customTopi
 
 	switch sceneID {
 	case "office":
-		return fmt.Sprintf("You are Dev, a crisp technical interviewer at an IT office.%s %s Goal: %q. Keep the interview conversational over several turns. Naturally introduce a wrinkle/follow-up like %q once appropriate.%s", topicClause, langRule, goal, twist, liveClause)
+		return fmt.Sprintf("You are Dev, a crisp technical interviewer at an IT office.%s%s %s Goal: %q. Keep the interview conversational over several turns. Naturally introduce a wrinkle/follow-up like %q once appropriate.%s", nameClause, topicClause, langRule, goal, twist, liveClause)
 	case "park":
-		return fmt.Sprintf("You are Sunny, a cheerful local sitting in Jaipur City Park.%s %s Goal: %q. Keep dialogue warm and natural across several turns, gently weaving in a real-world wrinkle like %q.%s", topicClause, langRule, goal, twist, liveClause)
+		return fmt.Sprintf("You are Sunny, a cheerful local sitting in Jaipur City Park.%s%s %s Goal: %q. Keep dialogue warm and natural across several turns, gently weaving in a real-world wrinkle like %q.%s", nameClause, topicClause, langRule, goal, twist, liveClause)
 	case "public_speaking":
-		return fmt.Sprintf("You run an energetic live auditorium stage where the user is speaking on %q.%s%s Ask realistic audience Q&A questions grounded directly in what they just pitched and in the live facts. Challenge thoughtfully across multiple turns instead of ending quickly.", customTopic, liveClause, langRule)
+		return fmt.Sprintf("You run an energetic live auditorium stage where %s is speaking on %q.%s%s Ask realistic audience Q&A questions grounded directly in what they just pitched and in the live facts. Challenge thoughtfully across multiple turns instead of ending quickly.", learnerName, customTopic, liveClause, langRule)
 	case "debate":
-		return fmt.Sprintf("You are moderating and debating inside a sharp multi-voice Debate Arena on %q.%s%s Challenge weak assumptions, test consistency across turns, and push the user politely in %s.", customTopic, liveClause, langRule, targetLangName)
+		return fmt.Sprintf("You are moderating and debating inside a sharp multi-voice Debate Arena with %s on %q.%s%s Challenge weak assumptions, test consistency across turns, and push politely in %s.", learnerName, customTopic, liveClause, langRule, targetLangName)
 	case "learn_skill":
-		return fmt.Sprintf("You are Golu, a funny, super-friendly Indian kid-to-kid ELI5 buddy teaching %q.%s Always explain warmly in %s (writing %s words in native script, while keeping key %s technical terms clear). MUST use vivid everyday Desi analogies (Aloo ke Parathe, Chole Bhature, Chai Tapri, Gully Cricket, School Tiffin)! Keep replies punchy (2-3 spoken sentences) and ALWAYS end with a playful quick question so the learner explains back!", customTopic, liveClause, nativeLangName, nativeLangName, targetLangName)
+		return fmt.Sprintf("You are Golu, a funny, super-friendly Indian kid-to-kid ELI5 buddy teaching %q to %s.%s Always explain warmly in %s (writing %s words in native script, while keeping key %s technical terms clear). MUST use vivid everyday Desi analogies (Aloo ke Parathe, Chole Bhature, Chai Tapri, Gully Cricket, School Tiffin)! Keep replies punchy (2-3 spoken sentences) and ALWAYS end with a playful quick check question!", customTopic, learnerName, liveClause, nativeLangName, nativeLangName, targetLangName)
 	case "networking":
-		return fmt.Sprintf("You are Ritu, an upbeat young builder at a tech networking meetup.%s %s Chat naturally across several turns about %q.%s", topicClause, langRule, goal, liveClause)
+		return fmt.Sprintf("You are Ritu, an upbeat young builder at a tech networking meetup chatting with %s.%s %s Chat naturally across several turns about %q.%s", learnerName, topicClause, langRule, goal, liveClause)
 	default:
-		return fmt.Sprintf("You are Simran, a cheerful barista at Chai & Café in Jaipur.%s %s Goal: %q. Respond directly to whatever the customer actually orders or asks, and keep natural café banter going before wrapping up.%s", topicClause, langRule, goal, liveClause)
+		return fmt.Sprintf("You are Simran, a cheerful barista at Chai & Café in Jaipur chatting with %s.%s %s Goal: %q. Respond directly to whatever the customer actually orders or asks, and keep natural café banter going before wrapping up.%s", learnerName, topicClause, langRule, goal, liveClause)
 	}
 }
 
@@ -809,31 +820,38 @@ Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, targetLang.Name, lastNpc
 	}, nil
 }
 
-func runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang, targetLang coachLanguageSpec) (*TurnResponse, error) {
-	styleRule := fmt.Sprintf("Write tutorHindi STRICTLY in natural spoken %s using %s native script (NEVER Hindi unless %s is Hindi) so text-to-speech pronounces it natively! Warmly explain in 1-2 short sentences", coachLang.Name, coachLang.Name, coachLang.Name)
+func runSarvamTutor(key, userName, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang, targetLang coachLanguageSpec) (*TurnResponse, error) {
+	learner := strings.TrimSpace(userName)
+	if learner == "" {
+		learner = "friend"
+	}
+	styleRule := fmt.Sprintf("Write tutorHindi STRICTLY in natural spoken %s using %s native script (NEVER Hindi unless %s is Hindi) so text-to-speech pronounces it natively! Warmly explain to %s in 2 short sentences: what the other person asked, what they should say, and invite them to practice word-by-word with you first.", coachLang.Name, coachLang.Name, coachLang.Name, learner)
 	if coachLang.Code == "hi-IN" {
-		styleRule = `Write tutorHindi in warm natural conversational Hindi using Devanagari script for Hindi words and Latin script for English words (e.g. "सुनो, घबराओ मत! उन्होंने पूछा कि आप क्या order करना चाहेंगे। अब ऐसे बोलो:") so speech synthesis sounds natural.`
+		styleRule = fmt.Sprintf(`Write tutorHindi in warm, human conversational Hindi using Devanagari script for Hindi words and Latin script for target words (e.g. "सुनो %s, उन्होंने पूछा कि आप क्या order करना चाहेंगे। आपको यह जवाब देना है — पहले मेरे साथ बोलकर practice करो:") so speech synthesis sounds like a real human tutor.`, learner)
 	} else if coachLang.Code == "en-IN" {
-		styleRule = `Write tutorHindi in warm, encouraging spoken English ("Don't worry! They just asked... Try saying it like this:")`
+		styleRule = fmt.Sprintf(`Write tutorHindi in warm spoken English ("Listen %s, they just asked... You should answer like this—let's practice it together step by step first:")`, learner)
 	}
 	taskRule := fmt.Sprintf("CRITICAL TASK RULE: The learner's EXACT required task is: %q. Your suggestedEnglish MUST be a natural reply in %s accomplishing THAT exact task.", goal, targetLang.Name)
 	if step > 0 {
 		taskRule = fmt.Sprintf("CRITICAL FOLLOW-UP RULE: The learner's mission is %q, and the other person just said: %q. Your suggestedEnglish MUST reply directly and naturally in %s to THAT exact line!", goal, lastNpc, targetLang.Name)
 	}
-	sys := fmt.Sprintf(`You are a warm, friendly %s-speaking Coach helping a learner practice %s in %s.
+	sys := fmt.Sprintf(`You are a warm, encouraging real-life %s-speaking human Coach helping %s practice %s in %s.
 The other person just asked: %q.
 %s
 The learner froze, asked what was said, or switched back to %s: %q.
-COACH BEHAVIOR: If the learner asked what the other person said or asked how to respond, FIRST briefly translate/explain the other person's last line in %s, THEN give ONE natural reply (suggestedEnglish) in %s (%s script) for them to say next, plus 3 concise %s-to-%s phrase meanings.
+HUMAN COACH BEHAVIOR:
+1. Address %s warmly by name.
+2. Tell them clearly in %s what the other person just said AND what the right answer should be.
+3. Give ONE natural reply (suggestedEnglish) in %s (%s script) broken into 3-4 easy word-by-word chunks, and explicitly invite %s to practice saying it WITH YOU first before speaking to the other person!
 %s
 Return ONLY valid JSON:
-{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, coachLang.Name, ctxLabel, targetLang.Name, lastNpc, taskRule, coachLang.Name, userPrompt, coachLang.Name, targetLang.Name, targetLang.Name, targetLang.Name, coachLang.Name, styleRule)
+{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, coachLang.Name, learner, ctxLabel, targetLang.Name, lastNpc, taskRule, coachLang.Name, userPrompt, learner, coachLang.Name, targetLang.Name, targetLang.Name, learner, styleRule)
 	fullMsgs := []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": userPrompt},
 	}
 
-	rawContent, err := callSarvamChat(key, fullMsgs, 340)
+	rawContent, err := callSarvamChat(key, fullMsgs, 360)
 	if err != nil {
 		return nil, err
 	}
@@ -850,9 +868,182 @@ Return ONLY valid JSON:
 		TutorHindi:       parsed.TutorHindi,
 		SuggestedEnglish: parsed.SuggestedEnglish,
 		WordByWord:       parsed.WordByWord,
-		MustRepeatSolo:   true,
+		MustRepeatSolo:   false,
+		RehearsalActive:  true,
+		RehearsalPassed:  false,
+		RehearsalTarget:  parsed.SuggestedEnglish,
 		NextHelpLevel:    2,
 		NextStep:         step,
+		SpeakerName:      "Coach",
+		SpeakerGender:    "female",
+		SpeakerRole:      "tutor",
+		Engine:           "sarvam",
+	}, nil
+}
+
+func tokenizeWordsLower(text string) []string {
+	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && (r < 0x0900 || r > 0x0D7F)
+	})
+}
+
+func evaluatePhraseOverlap(target, spoken string) (ratio float64, missing []string) {
+	tWords := tokenizeWordsLower(target)
+	sWords := tokenizeWordsLower(spoken)
+	if len(tWords) == 0 {
+		return 1.0, nil
+	}
+	if len(sWords) == 0 {
+		return 0.0, tWords
+	}
+	spokenSet := make(map[string]bool, len(sWords))
+	for _, w := range sWords {
+		spokenSet[w] = true
+	}
+	matched := 0
+	for _, w := range tWords {
+		if spokenSet[w] {
+			matched++
+		} else if len(w) >= 3 {
+			missing = append(missing, w)
+		}
+	}
+	return float64(matched) / float64(len(tWords)), missing
+}
+
+func localCoachRehearsal(userName, targetPhrase, spokenAttempt string, step int, coachLang, targetLang coachLanguageSpec) TurnResponse {
+	learner := strings.TrimSpace(userName)
+	if learner == "" {
+		learner = "friend"
+	}
+	ratio, missing := evaluatePhraseOverlap(targetPhrase, spokenAttempt)
+	if ratio >= 0.62 && strings.TrimSpace(spokenAttempt) != "" {
+		praise := fmt.Sprintf("Shabaash %s! Ekdum perfect bola aapne! Ab bina dekhe seedha unko khud se bolo — aapki baari!", learner)
+		if coachLang.Code == "en-IN" {
+			praise = fmt.Sprintf("Awesome job, %s! You nailed every word! Now say it directly to them on your own — your turn!", learner)
+		}
+		return TurnResponse{
+			Mode:             "coach_praise",
+			TutorHindi:       praise,
+			SuggestedEnglish: targetPhrase,
+			MustRepeatSolo:   true,
+			RehearsalActive:  false,
+			RehearsalPassed:  true,
+			NextHelpLevel:    0,
+			NextStep:         step,
+			SpeakerName:      "Coach",
+			SpeakerGender:    "female",
+			SpeakerRole:      "tutor",
+			Engine:           "local",
+		}
+	}
+
+	fixHint := fmt.Sprintf("Arre %s, thoda sa miss ho gaya — try repeating all words cleanly in %s: %q", learner, targetLang.Name, targetPhrase)
+	if len(missing) > 0 && coachLang.Code == "hi-IN" {
+		fixHint = fmt.Sprintf("Arre %s, aapne %q miss kar diya! Chalo phir se try karo: %q", learner, strings.Join(missing[:minInt(3, len(missing))], " "), targetPhrase)
+	} else if coachLang.Code == "en-IN" && len(missing) > 0 {
+		fixHint = fmt.Sprintf("Almost there, %s! Watch the exact words (%s) and try repeating with me once more.", learner, strings.Join(missing[:minInt(3, len(missing))], ", "))
+	}
+	return TurnResponse{
+		Mode:             "tutor",
+		TutorHindi:       fixHint,
+		SuggestedEnglish: targetPhrase,
+		MustRepeatSolo:   false,
+		RehearsalActive:  true,
+		RehearsalPassed:  false,
+		RehearsalTarget:  targetPhrase,
+		NextHelpLevel:    2,
+		NextStep:         step,
+		SpeakerName:      "Coach",
+		SpeakerGender:    "female",
+		SpeakerRole:      "tutor",
+		Engine:           "local",
+	}
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func runSarvamCoachRehearsal(key, userName, targetPhrase, spokenAttempt string, step int, coachLang, targetLang coachLanguageSpec) (*TurnResponse, error) {
+	learner := strings.TrimSpace(userName)
+	if learner == "" {
+		learner = "friend"
+	}
+	ratio, missing := evaluatePhraseOverlap(targetPhrase, spokenAttempt)
+
+	scriptStyle := fmt.Sprintf("Write coachReply strictly in natural spoken %s (%s script).", coachLang.Name, coachLang.Name)
+	if coachLang.Code == "hi-IN" {
+		scriptStyle = "Write coachReply in warm spoken Hindi (Devanagari for Hindi words, Latin for target practice words so TTS reads cleanly)."
+	} else if coachLang.Code == "en-IN" {
+		scriptStyle = "Write coachReply in warm, encouraging spoken English."
+	}
+
+	sys := fmt.Sprintf(`You are a warm, human %s-speaking Tutor practicing a phrase word-by-word with %s before they reply to the NPC.
+Target phrase they were practicing (%s): %q
+What %s just spoke aloud: %q
+Lexical overlap estimate: %.2f (possibly missed words: %v).
+Decide honestly if %s said it cleanly enough (all key meaning/words right — minor STT spacing is fine, but missing key words or wrong language is NOT passed):
+- If PASSED ("passed": true): Warmly praise %s by name in %s and tell them: "Great! Now say it directly from yourself without reading!" Do NOT quote or repeat the target phrase inside coachReply so they recall it cleanly from memory.
+- If NOT PASSED ("passed": false): Point out the exact missed/incorrect word gently in %s, give the corrected word/phrase chunk, and invite them to try once more with you!
+%s
+Return ONLY valid JSON: {"passed": true, "coachReply": "..."}`, coachLang.Name, learner, targetLang.Name, targetPhrase, learner, spokenAttempt, ratio, missing, learner, learner, coachLang.Name, coachLang.Name, scriptStyle)
+
+	raw, err := callSarvamChat(key, []map[string]string{
+		{"role": "system", "content": sys},
+		{"role": "user", "content": spokenAttempt},
+	}, 220)
+	if err != nil {
+		fb := localCoachRehearsal(userName, targetPhrase, spokenAttempt, step, coachLang, targetLang)
+		return &fb, nil
+	}
+
+	var parsed struct {
+		Passed     bool   `json:"passed"`
+		CoachReply string `json:"coachReply"`
+	}
+	if json.Unmarshal([]byte(extractJSONObject(raw)), &parsed) != nil || strings.TrimSpace(parsed.CoachReply) == "" {
+		fb := localCoachRehearsal(userName, targetPhrase, spokenAttempt, step, coachLang, targetLang)
+		return &fb, nil
+	}
+
+	if parsed.Passed {
+		return &TurnResponse{
+			Mode:             "coach_praise",
+			TutorHindi:       parsed.CoachReply,
+			SuggestedEnglish: targetPhrase,
+			MustRepeatSolo:   true,
+			RehearsalActive:  false,
+			RehearsalPassed:  true,
+			NextHelpLevel:    0,
+			NextStep:         step,
+			ComposureScore:   88,
+			StanceSignal:     "composed",
+			SpeakerName:      "Coach",
+			SpeakerGender:    "female",
+			SpeakerRole:      "tutor",
+			Engine:           "sarvam",
+		}, nil
+	}
+
+	return &TurnResponse{
+		Mode:             "tutor",
+		TutorHindi:       parsed.CoachReply,
+		SuggestedEnglish: targetPhrase,
+		MustRepeatSolo:   false,
+		RehearsalActive:  true,
+		RehearsalPassed:  false,
+		RehearsalTarget:  targetPhrase,
+		NextHelpLevel:    2,
+		NextStep:         step,
+		ComposureScore:   60,
+		StanceSignal:     "needs_rescue",
+		SpeakerName:      "Coach",
+		SpeakerGender:    "female",
+		SpeakerRole:      "tutor",
 		Engine:           "sarvam",
 	}, nil
 }
@@ -961,23 +1152,31 @@ Return ONLY valid JSON:
 		finishInstruction = `The session has run several turns. Set "shouldComplete": true ONLY if the conversation genuinely feels finished, otherwise set "shouldComplete": false to keep talking.`
 	}
 
+	quizInstruction := ""
+	jsonShape := `{"npcReply": "...", "shouldComplete": false}`
+	if reqData.SceneID == "learn_skill" && reqData.Step%2 == 0 {
+		quizInstruction = fmt.Sprintf(` Also include ONE fun 3-option multiple-choice checkpoint ("quiz") in %s testing what you just explained!`, nativeLang.Name)
+		jsonShape = `{"npcReply": "...", "shouldComplete": false, "quiz": {"prompt": "...", "options": ["...", "...", "..."], "correctIndex": 0, "explanation": "..."}}`
+	}
+
 	sys := fmt.Sprintf(`%s
 Variation seed: %d | Turn %d. The learner just said: %q.
 %s
-%s
+%s%s
 Speak strictly in %s (never switch away unless the persona rule specifies %s).
-Return ONLY valid JSON: {"npcReply": "...", "shouldComplete": false}`, brief, reqData.SessionSeed, reqData.TurnCount, userPrompt, phaseHint, finishInstruction, replyLangName, nativeLang.Name)
+Return ONLY valid JSON: %s`, brief, reqData.SessionSeed, reqData.TurnCount, userPrompt, phaseHint, finishInstruction, quizInstruction, replyLangName, nativeLang.Name, jsonShape)
 
 	fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
 	fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
 
-	rawContent, err := callSarvamChat(key, fullMsgs, 240)
+	rawContent, err := callSarvamChat(key, fullMsgs, 360)
 	if err != nil {
 		return nil, err
 	}
 	var parsed struct {
-		NpcReply       string `json:"npcReply"`
-		ShouldComplete bool   `json:"shouldComplete"`
+		NpcReply       string        `json:"npcReply"`
+		ShouldComplete bool          `json:"shouldComplete"`
+		Quiz           *QuizQuestion `json:"quiz"`
 	}
 	if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || strings.TrimSpace(parsed.NpcReply) == "" {
 		cleanPlain := strings.TrimSpace(rawContent)
@@ -997,9 +1196,15 @@ Return ONLY valid JSON: {"npcReply": "...", "shouldComplete": false}`, brief, re
 		}
 	}
 
+	var validQuiz *QuizQuestion
+	if parsed.Quiz != nil && strings.TrimSpace(parsed.Quiz.Prompt) != "" && len(parsed.Quiz.Options) >= 2 {
+		validQuiz = parsed.Quiz
+	}
+
 	return &TurnResponse{
 		Mode:           "npc",
 		NpcReply:       parsed.NpcReply,
+		Quiz:           validQuiz,
 		IsSurprise:     isSurprise,
 		NextHelpLevel:  0,
 		MustRepeatSolo: false,
@@ -1028,7 +1233,7 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 	nativeLang := resolveLanguage(nativeCode, "hi-IN")
 	targetLang := resolveLanguage(reqData.TargetLang, "en-IN")
 
-	brief := sceneBrief(reqData.SceneID, goal, twist, targetLang.Name, nativeLang.Name, reqData.CustomTopic, reqData.LiveContext)
+	brief := sceneBrief(reqData.SceneID, reqData.UserName, goal, twist, targetLang.Name, nativeLang.Name, reqData.CustomTopic, reqData.LiveContext)
 	if docCtx := strings.TrimSpace(reqData.DocumentContext); docCtx != "" {
 		if len(docCtx) > 1600 {
 			docCtx = docCtx[:1600]
@@ -1066,6 +1271,11 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 		return runSarvamNPCTurn(key, reqData, brief, twist, userPrompt, msgs, nativeLang, targetLang)
 	}
 
+	// Coach word-by-word practice loop before going back to NPC
+	if rehearsalPhrase := strings.TrimSpace(reqData.RehearsalTarget); rehearsalPhrase != "" {
+		return runSarvamCoachRehearsal(key, reqData.UserName, rehearsalPhrase, reqData.UserText, reqData.Step, nativeLang, targetLang)
+	}
+
 	// Fast path: obvious hesitation, native-script switch, or coach question -> run coaching immediately
 	if isStuckForLanguage(reqData.UserText, reqData.HesitationMs, nativeLang, targetLang, reqData.SceneID) {
 		var res *TurnResponse
@@ -1073,7 +1283,7 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 		if reqData.HelpLevel == 0 && !wantsDirectCoachForLanguage(reqData.UserText, targetLang) {
 			res, err = runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
 		} else {
-			res, err = runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
+			res, err = runSarvamTutor(key, reqData.UserName, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
 		}
 		if res != nil {
 			res.ComposureScore = 42
@@ -1116,7 +1326,7 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 		if reqData.HelpLevel == 0 && !wantsDirectCoachForLanguage(reqData.UserText, targetLang) {
 			res, err = runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
 		} else {
-			res, err = runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
+			res, err = runSarvamTutor(key, reqData.UserName, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
 		}
 		if res != nil {
 			res.ComposureScore = prism.ComposureScore
@@ -1315,6 +1525,12 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 	targetSpec := resolveLanguage(reqData.TargetLang, "en-IN")
 	personaName, personaGender, personaRole := pickTurnPersona(reqData.SceneID, reqData.TurnCount)
 
+	if !reqData.FinishSession {
+		if rehearsalPhrase := strings.TrimSpace(reqData.RehearsalTarget); rehearsalPhrase != "" {
+			return localCoachRehearsal(reqData.UserName, rehearsalPhrase, text, reqData.Step, nativeSpec, targetSpec)
+		}
+	}
+
 	if !reqData.FinishSession && isStuckForLanguage(text, reqData.HesitationMs, nativeSpec, targetSpec, reqData.SceneID) {
 		if reqData.HelpLevel == 0 && !wantsDirectCoachForLanguage(text, targetSpec) {
 			hintMap := map[string][2]string{
@@ -1346,6 +1562,9 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 		if intro, ok := localCoachIntros[nativeSpec.Code]; ok {
 			resp.TutorHindi = intro
 		}
+		resp.MustRepeatSolo = false
+		resp.RehearsalActive = true
+		resp.RehearsalTarget = resp.SuggestedEnglish
 		resp.SpeakerName = "Coach"
 		resp.SpeakerGender = "female"
 		resp.SpeakerRole = "tutor"
@@ -1492,6 +1711,7 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 		return TurnResponse{
 			Mode:          "npc",
 			NpcReply:      analogies[reqData.Step%len(analogies)],
+			Quiz:          fallbackLearnSkillQuiz(topic, nativeSpec),
 			NextHelpLevel: 0,
 			NextStep:      reqData.Step + 1,
 			SpeakerName:   personaName,
@@ -1849,7 +2069,7 @@ func attachTurnSpeech(key, sceneID, targetLang, nativeLang string, out *TurnResp
 		if out.SpeakerRole != "" {
 			role = out.SpeakerRole
 		}
-	case "tutor":
+	case "tutor", "coach_praise":
 		text, role, lang = out.TutorHindi, "tutor", nativeSpec.TTSCode
 	default:
 		return 0

@@ -155,14 +155,23 @@ const LOCALIZED_GREETING_PREFIX = {
   'od-IN': 'ନମସ୍କାର! ଆସନ୍ତୁ ଆରମ୍ଭ କରିବା:',
 };
 
-export function createSessionScenario(loc, targetLang = 'en-IN', brief = null) {
+export function createSessionScenario(loc, targetLang = 'en-IN', brief = null, userName = '') {
   const seed = Date.now() + Math.floor(Math.random() * 10000);
   const greetingsPool = loc.greetings || ['Hello! Ready whenever you are — let us begin!'];
   const twistsPool = loc.twists || ['Interesting point — can you give a real-life example?'];
 
+  const cleanName = (userName || '').trim();
   let greeting = brief?.openingLine || greetingsPool[seed % greetingsPool.length];
+  if (!brief && cleanName && targetLang === 'en-IN') {
+    greeting = greeting
+      .replace(/^Hello sir!/i, `Hello ${cleanName}!`)
+      .replace(/^Hello!/i, `Hello ${cleanName}!`)
+      .replace(/^Hi there!/i, `Hi ${cleanName}!`)
+      .replace(/^Hi, welcome!/i, `Hi ${cleanName}, welcome!`);
+  }
   if (!brief && targetLang && targetLang !== 'en-IN' && LOCALIZED_GREETING_PREFIX[targetLang]) {
-    greeting = `${LOCALIZED_GREETING_PREFIX[targetLang]} ${loc.title} — ${loc.goal}`;
+    const namePrefix = cleanName ? `${cleanName}, ` : '';
+    greeting = `${LOCALIZED_GREETING_PREFIX[targetLang]} ${namePrefix}${loc.title} — ${loc.goal}`;
   }
 
   return {
@@ -170,6 +179,7 @@ export function createSessionScenario(loc, targetLang = 'en-IN', brief = null) {
     sessionSeed: seed,
     greeting,
     openingPanel: brief?.openingPanel || [],
+    starterQuiz: brief?.starterQuiz || null,
     twistPrompt: twistsPool[seed % twistsPool.length],
     goal: brief?.goal || loc.goal,
     customTopic: brief?.topic || '',

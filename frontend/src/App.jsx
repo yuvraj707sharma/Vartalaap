@@ -174,9 +174,9 @@ export default function App() {
   const handleOpenLocation = useCallback(
     (loc, brief = null) => {
       unlockVoiceAudio();
-      setActiveLocation(createSessionScenario(loc, targetLang, brief));
+      setActiveLocation(createSessionScenario(loc, targetLang, brief, profile?.name || ''));
     },
-    [targetLang]
+    [targetLang, profile?.name]
   );
 
   const handleLaunchTopicBrief = (mod, brief) => {

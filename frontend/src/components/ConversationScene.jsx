@@ -81,6 +81,7 @@ export default function ConversationScene({
     {
       role: 'npc',
       text: location.greeting,
+      quiz: location.starterQuiz || null,
       isSurprise: false,
       speakerName: initialSpeaker.name,
       speakerGender: initialSpeaker.gender,
@@ -95,6 +96,11 @@ export default function ConversationScene({
   const [step, setStep] = useState(0);
   const [helpLevel, setHelpLevel] = useState(0);
   const [mustRepeatSolo, setMustRepeatSolo] = useState(false);
+  const [rehearsalTarget, setRehearsalTarget] = useState('');
+  const rehearsalTargetRef = useRef('');
+  rehearsalTargetRef.current = rehearsalTarget;
+  const [coachPraiseMsg, setCoachPraiseMsg] = useState('');
+  const [quizAnswers, setQuizAnswers] = useState({});
   const [hintText, setHintText] = useState('');
   const [tutorPopup, setTutorPopup] = useState(null);
   const [reportCard, setReportCard] = useState(null);
@@ -362,16 +368,22 @@ export default function ConversationScene({
         setHintText(data.hintText || `Try speaking one polite sentence in ${targetSpec.name}.`);
         setHelpLevel(data.nextHelpLevel ?? 1);
         setTutorPopup(null);
+        setCoachPraiseMsg('');
         setStatusNote('Quick hint shown — hold Mic and try again!');
       } else if (data.mode === 'tutor') {
         setHintText('');
+        setCoachPraiseMsg('');
+        setMustRepeatSolo(false);
         setHelpLevel(data.nextHelpLevel ?? 2);
+        const targetLine = data.rehearsalTarget || data.suggestedEnglish || '';
+        setRehearsalTarget(targetLine);
         setTutorPopup({
           tutorHindi: data.tutorHindi,
           suggestedEnglish: data.suggestedEnglish,
           wordByWord: data.wordByWord || [],
+          rehearsalRetry: Boolean(data.rehearsalActive && !data.rehearsalPassed && rehearsalTargetRef.current),
         });
-        setStatusNote(`${coachSpec.name} Coach is helping — listen, then say it again without help!`);
+        setStatusNote(`Practicing with ${coachSpec.name} Coach — hold Mic & repeat word by word!`);
         if (data.suggestedEnglish && onAutoCapturePhrase) {
           onAutoCapturePhrase({
             english: data.suggestedEnglish,
@@ -383,9 +395,22 @@ export default function ConversationScene({
         if (!skipAudio && data.tutorHindi) {
           playServerOrFetchVoice(data.tutorHindi, 'tutor', effectiveNativeLang, data);
         }
+      } else if (data.mode === 'coach_praise') {
+        setHintText('');
+        setTutorPopup(null);
+        setRehearsalTarget('');
+        setMustRepeatSolo(true);
+        setHelpLevel(0);
+        setCoachPraiseMsg(data.tutorHindi || 'Great job! Now say it directly to them on your own!');
+        setStatusNote('Coach praised you! Now hold Mic and say it directly without help.');
+        if (!skipAudio && data.tutorHindi) {
+          playServerOrFetchVoice(data.tutorHindi, 'tutor', effectiveNativeLang, data);
+        }
       } else {
         setHintText('');
         setTutorPopup(null);
+        setRehearsalTarget('');
+        setCoachPraiseMsg('');
         setMustRepeatSolo(false);
         setHelpLevel(0);
 
@@ -402,6 +427,7 @@ export default function ConversationScene({
           {
             role: 'npc',
             text: reply,
+            quiz: data.quiz || null,
             isSurprise: Boolean(data.isSurprise),
             speakerName: nextSpeaker.name,
             speakerGender: nextSpeaker.gender,
@@ -454,14 +480,14 @@ export default function ConversationScene({
     },
     onUserTranscript: (text) => {
       const cleaned = (text || '').trim();
-      if (cleaned) {
+      if (cleaned && !rehearsalTargetRef.current) {
         setMessages((prev) => [...prev, { role: 'user', text: cleaned }]);
       }
     },
     onTurnResult: (data) => {
       setIsThinking(false);
       applyTurnResponse(data, { skipAudio: true });
-      const role = data.mode === 'tutor' ? 'tutor' : 'npc';
+      const role = data.mode === 'tutor' || data.mode === 'coach_praise' ? 'tutor' : 'npc';
       const lang = role === 'tutor' ? effectiveNativeLang : npcReplyLang;
       const text = role === 'tutor' ? data.tutorHindi : data.npcReply;
       if (text) {
@@ -516,16 +542,17 @@ export default function ConversationScene({
       const cleaned = spokenText.trim();
       if (isThinking) return;
 
-      const updatedHistory = cleaned
+      const isRehearsal = Boolean(rehearsalTarget && !finishSession && hesitationMs === 0);
+      const updatedHistory = cleaned && !isRehearsal
         ? [...messages, { role: 'user', text: cleaned }]
         : messages;
 
-      if (cleaned) {
+      if (cleaned && !isRehearsal) {
         setMessages(updatedHistory);
       }
 
       setIsThinking(true);
-      setStatusNote(finishSession ? 'Preparing your Report Card...' : 'Replying...');
+      setStatusNote(finishSession ? 'Preparing your Report Card...' : isRehearsal ? 'Coach checking your pronunciation...' : 'Replying...');
 
       try {
         const res = await fetch(`${API_BASE}/api/turn`, {
@@ -533,6 +560,7 @@ export default function ConversationScene({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             sceneId: location.id,
+            userName: profile?.name || '',
             goal: activeGoal,
             history: updatedHistory,
             userText: cleaned,
@@ -542,6 +570,7 @@ export default function ConversationScene({
             finishSession,
             helpLevel: overrideHelpLevel,
             mustRepeatSolo,
+            rehearsalTarget: finishSession ? '' : rehearsalTarget,
             twistPrompt: activeTwist,
             sessionSeed: location.sessionSeed,
             includeAudio: true,
@@ -580,6 +609,8 @@ export default function ConversationScene({
       location.sessionSeed,
       messages,
       mustRepeatSolo,
+      profile?.name,
+      rehearsalTarget,
       step,
     ]
   );
@@ -588,8 +619,9 @@ export default function ConversationScene({
     async (audioBlob, fallbackTranscript, hesitationMs) => {
       if (isThinking) return;
 
+      const isRehearsal = Boolean(rehearsalTarget);
       setIsThinking(true);
-      setStatusNote('Understanding & replying...');
+      setStatusNote(isRehearsal ? 'Coach checking your speech word by word...' : 'Understanding & replying...');
 
       try {
         const form = new FormData();
@@ -602,6 +634,7 @@ export default function ConversationScene({
           'payload',
           JSON.stringify({
             sceneId: location.id,
+            userName: profile?.name || '',
             goal: activeGoal,
             history: messages,
             fallbackTranscript: fallbackTranscript.trim(),
@@ -610,6 +643,7 @@ export default function ConversationScene({
             turnCount: messages.filter((m) => m.role === 'user').length + 1,
             helpLevel,
             mustRepeatSolo,
+            rehearsalTarget,
             twistPrompt: activeTwist,
             sessionSeed: location.sessionSeed,
             includeAudio: true,
@@ -632,7 +666,7 @@ export default function ConversationScene({
           return;
         }
         const finalTranscript = (data.transcript || fallbackTranscript || '').trim();
-        if (finalTranscript) {
+        if (finalTranscript && !isRehearsal && data.mode !== 'tutor' && data.mode !== 'coach_praise') {
           setMessages((prev) => [...prev, { role: 'user', text: finalTranscript }]);
         }
         applyTurnResponse(data);
@@ -657,6 +691,8 @@ export default function ConversationScene({
       location.sessionSeed,
       messages,
       mustRepeatSolo,
+      profile?.name,
+      rehearsalTarget,
       step,
     ]
   );
@@ -831,6 +867,7 @@ export default function ConversationScene({
       const hesitationMs = !fallback && durationMs > 900 ? 3000 : 0;
       const sent = rtClientRef.current?.finishTurn({
         sceneId: location.id,
+        userName: profile?.name || '',
         goal: activeGoal,
         history: messages,
         fallbackTranscript: fallback,
@@ -839,6 +876,7 @@ export default function ConversationScene({
         turnCount: messages.filter((m) => m.role === 'user').length + 1,
         helpLevel,
         mustRepeatSolo,
+        rehearsalTarget,
         twistPrompt: activeTwist,
         sessionSeed: location.sessionSeed,
         coachLang: effectiveNativeLang,
@@ -923,18 +961,37 @@ export default function ConversationScene({
 
   const handleNeedHintOrCoach = () => {
     if (isThinking || completed) return;
+    setRehearsalTarget('');
     submitTurn('', 3200, helpLevel);
   };
 
   const handleEscalateToCoach = () => {
     if (isThinking || completed) return;
+    setRehearsalTarget('');
     submitTurn('', 3200, 1);
   };
 
   const handlePracticeSolo = () => {
     setTutorPopup(null);
+    setRehearsalTarget('');
     setMustRepeatSolo(true);
-    setStatusNote('Now say it again without help! Hold Mic or Space.');
+    setStatusNote('Now say it yourself directly to them! Hold Mic or Space.');
+  };
+
+  const handleSelectQuizOption = (msgIdx, optIdx, quiz) => {
+    if (quizAnswers[msgIdx] || isThinking || completed) return;
+    const isCorrect = optIdx === quiz.correctIndex;
+    setQuizAnswers((prev) => ({ ...prev, [msgIdx]: { selectedIdx: optIdx, isCorrect } }));
+    playMicChime(isCorrect ? 'start' : 'stop');
+    const chosenText = quiz.options[optIdx];
+    setTimeout(() => {
+      submitTurn(
+        `Quick quiz answer: "${chosenText}" (${isCorrect ? 'correct' : 'wrong'})`,
+        0,
+        0,
+        false
+      );
+    }, 800);
   };
 
   const handleUploadDoc = async (e) => {
@@ -1230,6 +1287,37 @@ export default function ConversationScene({
                       ) : (
                         <p>{m.text}</p>
                       )}
+                      {m.quiz && Array.isArray(m.quiz.options) && m.quiz.options.length > 0 && (
+                        <div className="mcq-card">
+                          <span className="mcq-card__prompt">{m.quiz.prompt}</span>
+                          <div className="mcq-options">
+                            {m.quiz.options.map((opt, optIdx) => {
+                              const picked = quizAnswers[idx];
+                              const isSelected = picked?.selectedIdx === optIdx;
+                              const isRightOpt = optIdx === m.quiz.correctIndex;
+                              let cls = 'mcq-option';
+                              if (picked) {
+                                if (isRightOpt) cls += ' is-correct';
+                                else if (isSelected) cls += ' is-wrong';
+                              }
+                              return (
+                                <button
+                                  key={optIdx}
+                                  type="button"
+                                  className={cls}
+                                  disabled={Boolean(picked) || isThinking}
+                                  onClick={() => handleSelectQuizOption(idx, optIdx, m.quiz)}
+                                >
+                                  {opt}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {quizAnswers[idx] && m.quiz.explanation && (
+                            <p className="mcq-explanation">{m.quiz.explanation}</p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))}
                   <div ref={messagesEndRef} />
@@ -1254,13 +1342,17 @@ export default function ConversationScene({
                   </div>
                 )}
 
-                {/* Stage 2: Full Hindi Coach Popup */}
+                {/* Stage 2: Human Word-by-Word Coach Rehearsal Card */}
                 {tutorPopup && (
                   <div className="tutor-popup" role="region" aria-label={`AI ${coachSpec.name} Coach`}>
                     <div className="tutor-popup__head">
                       <div className="tutor-popup__badge">
                         <Sparkles size={14} />
-                        <span>AI {coachSpec.name} Coach ({coachSpec.native})</span>
+                        <span>
+                          {rehearsalTarget
+                            ? `${coachSpec.name} Coach · Word-by-Word Practice`
+                            : `AI ${coachSpec.name} Coach (${coachSpec.native})`}
+                        </span>
                       </div>
                       <div className="tutor-popup__head-actions">
                         <button
@@ -1274,7 +1366,10 @@ export default function ConversationScene({
                         <button
                           type="button"
                           className="tutor-popup__close"
-                          onClick={() => setTutorPopup(null)}
+                          onClick={() => {
+                            setTutorPopup(null);
+                            setRehearsalTarget('');
+                          }}
                           aria-label="Close coach"
                         >
                           <X size={15} />
@@ -1313,16 +1408,27 @@ export default function ConversationScene({
                         className="try-line-btn"
                         onClick={handlePracticeSolo}
                       >
-                        Got It — Say It Without Help →
+                        Skip Rehearsal &amp; Reply Directly →
                       </button>
                     </div>
                   </div>
                 )}
 
+                {coachPraiseMsg && !tutorPopup && (
+                  <div className="coach-praise-banner" role="status">
+                    <span>🎉 {coachPraiseMsg}</span>
+                  </div>
+                )}
+
                 <div className="scene-controls">
-                  {mustRepeatSolo && !tutorPopup && (
+                  {rehearsalTarget && tutorPopup && (
+                    <div className="rehearsal-badge">
+                      Coach Listening — Hold Mic &amp; repeat the line word by word!
+                    </div>
+                  )}
+                  {mustRepeatSolo && !tutorPopup && !coachPraiseMsg && (
                     <div className="solo-badge">
-                      Solo Retry Active — Speak cleanly without reading!
+                      Solo Reply — Say it directly without reading!
                     </div>
                   )}
                   {statusNote && statusNote !== 'Hold Mic (or Space) to speak' && (
@@ -1358,10 +1464,16 @@ export default function ConversationScene({
                         {handsFree
                           ? isRecording
                             ? 'Listening... (Tap to Send)'
-                            : 'Tap to Speak'
+                            : rehearsalTarget
+                              ? 'Tap to Practice with Coach'
+                              : 'Tap to Speak'
                           : isRecording
                             ? 'Release to Send'
-                            : 'Hold to Speak'}
+                            : rehearsalTarget
+                              ? 'Hold to Practice with Coach'
+                              : mustRepeatSolo
+                                ? 'Hold to Say It Yourself'
+                                : 'Hold to Speak'}
                       </span>
                     </button>
                     <button

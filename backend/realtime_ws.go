@@ -497,7 +497,7 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 						if out.SpeakerRole != "" {
 							role = out.SpeakerRole
 						}
-					} else if out.Mode == "tutor" {
+					} else if out.Mode == "tutor" || out.Mode == "coach_praise" {
 						spokenText, role, lang = out.TutorHindi, "tutor", nativeSpec.TTSCode
 					}
 					if spokenText != "" {

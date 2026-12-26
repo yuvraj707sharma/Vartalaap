@@ -132,15 +132,45 @@ func TestVartalaap2MultiTurnAndGrounding(t *testing.T) {
 		t.Fatalf("expected multi-gender Tamil speakers, got male=%s female=%s", vpMale.Speaker, vpFemale.Speaker)
 	}
 
-	// 5. Offline fallback topic brief & 3-voice Debate panel work cleanly
+	// 5. Offline fallback topic brief, 3-voice Debate panel, MCQ quiz, and human Coach rehearsal work cleanly
 	for _, mode := range []string{"debate", "public_speaking", "learn_skill"} {
-		opening, hook, goal := fallbackTopicBrief(mode, "UPI Digital Payments", coachLanguages["hi-IN"], coachLanguages["en-IN"])
-		if opening == "" || hook == "" || goal == "" {
-			t.Fatalf("incomplete topic brief for mode %s: opening=%q hook=%q goal=%q", mode, opening, hook, goal)
+		opening, hook, goal := fallbackTopicBrief(mode, "UPI Digital Payments", "Yuvraj", coachLanguages["hi-IN"], coachLanguages["en-IN"])
+		if opening == "" || hook == "" || goal == "" || !strings.Contains(opening, "Yuvraj") {
+			t.Fatalf("incomplete personalized topic brief for mode %s: opening=%q hook=%q goal=%q", mode, opening, hook, goal)
 		}
 	}
-	panel := fallbackDebatePanel("AI tutors in colleges", coachLanguages["en-IN"], "")
+	panel := fallbackDebatePanel("AI tutors in colleges", "Yuvraj", coachLanguages["en-IN"], "")
 	if len(panel) != 3 || panel[1].SpeakerGender != "male" || panel[2].SpeakerGender != "female" {
 		t.Fatalf("expected 3 multi-gender panelists in fallbackDebatePanel, got %+v", panel)
+	}
+	quiz := fallbackLearnSkillQuiz("UPI Payments", coachLanguages["hi-IN"])
+	if quiz == nil || len(quiz.Options) < 3 {
+		t.Fatalf("expected 3-option MCQ in fallbackLearnSkillQuiz, got %+v", quiz)
+	}
+
+	// 6. Human word-by-word Coach rehearsal feedback: wrong retry -> praise -> solo handoff
+	wrongRehearsal := localFallbackTurn(TurnRequest{
+		SceneID:         "cafe",
+		UserName:        "Yuvraj",
+		RehearsalTarget: "Could I please get a cold coffee with less sugar?",
+		UserText:        "give coffee",
+		Step:            0,
+		NativeLang:      "hi-IN",
+		TargetLang:      "en-IN",
+	})
+	if !wrongRehearsal.RehearsalActive || wrongRehearsal.RehearsalPassed {
+		t.Fatalf("expected partial/wrong attempt to stay in Coach rehearsal, got %+v", wrongRehearsal)
+	}
+	rightRehearsal := localFallbackTurn(TurnRequest{
+		SceneID:         "cafe",
+		UserName:        "Yuvraj",
+		RehearsalTarget: "Could I please get a cold coffee with less sugar?",
+		UserText:        "Could I please get a cold coffee with less sugar",
+		Step:            0,
+		NativeLang:      "hi-IN",
+		TargetLang:      "en-IN",
+	})
+	if rightRehearsal.Mode != "coach_praise" || !rightRehearsal.RehearsalPassed || !rightRehearsal.MustRepeatSolo || !strings.Contains(rightRehearsal.TutorHindi, "Yuvraj") {
+		t.Fatalf("expected clean rehearsal attempt to appreciate Yuvraj and unlock solo handoff, got %+v", rightRehearsal)
 	}
 }

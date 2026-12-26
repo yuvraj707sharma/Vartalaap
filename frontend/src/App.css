@@ -2758,6 +2758,91 @@ strong.brand-title {
   color: var(--ink-muted);
 }
 
+/* Interactive MCQ Cards & Human Coach Rehearsal Banners */
+.mcq-card {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.mcq-card__prompt {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.mcq-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mcq-option {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--line);
+  background: var(--bg-cream);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.mcq-option:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mcq-option.is-correct {
+  border-color: var(--success);
+  background: #dcfce7;
+  color: #166534;
+}
+
+.mcq-option.is-wrong {
+  border-color: var(--danger);
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.mcq-explanation {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--coach-ink);
+  line-height: 1.4;
+}
+
+.coach-praise-banner {
+  margin: 0 14px 8px;
+  padding: 10px 13px;
+  border-radius: 14px;
+  background: #dcfce7;
+  border: 1.5px solid rgba(21, 128, 61, 0.35);
+  color: #166534;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rehearsal-badge {
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--coach-bg);
+  border: 1px solid var(--coach-border);
+  color: var(--coach-ink);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
 /* Mobile Responsive Scene Stack (360px - 959px) */
 @media (max-width: 959px) {
   .scene-body {
