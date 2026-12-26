@@ -1,4 +1,5 @@
-import { ArrowRight, Briefcase, Compass, MessageSquare, Mic, Sparkles } from 'lucide-react';
+import { useEffect } from 'react';
+import { X, ArrowRight, Briefcase, Compass, MessageSquare, Mic, Sparkles } from 'lucide-react';
 import { SKILLS } from '../scene/locations.js';
 
 const ICONS = {
@@ -8,10 +9,21 @@ const ICONS = {
   networking: Briefcase,
 };
 
-export default function SkillPickerModal({ onSelectSkill }) {
+export default function SkillPickerModal({ onSelectSkill, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose?.();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="skill-title">
       <div className="modal-card skill-picker-card">
+        {onClose && (
+          <button type="button" className="picker-close" onClick={onClose} aria-label="Close">
+            <X size={18} />
+          </button>
+        )}
         <div className="skill-picker-hero">
           <div className="skill-picker-brand">
             <img src="/vartalaap-logo.jpg" alt="Vartalaap" className="tour-card__logo" />
@@ -22,9 +34,9 @@ export default function SkillPickerModal({ onSelectSkill }) {
               <div className="skill-picker-title-tag">Voice-First Skill Simulator</div>
             </div>
           </div>
-          <h2 id="skill-title">What skill do you want to master today?</h2>
+          <h2 id="skill-title">What do you want to practise?</h2>
           <p className="skill-picker-sub">
-            Step into real situations, survive live curveballs, and get rescued in your native tongue the moment you freeze.
+            Speak in a real situation. If you get stuck, your coach helps in your language.
           </p>
         </div>
 
