@@ -325,7 +325,7 @@ export default function App() {
             onClick={() => setShowSavedModal(true)}
           >
             <Bookmark size={18} />
-            <span>Leitner Box</span>
+            <span>Saved Phrases</span>
             {dueCount > 0 && <span className="rail-badge">{dueCount}</span>}
           </button>
 
@@ -385,7 +385,7 @@ export default function App() {
               type="button"
               className="hud-pill hud-pill--btn topbar-due-btn"
               onClick={() => setShowSavedModal(true)}
-              title="Leitner Spaced Recall Queue"
+              title="Saved Phrases & Daily Review"
             >
               <Bookmark size={14} />
               <span>{dueCount > 0 ? `${dueCount} due` : profile.savedPhrases.length}</span>
@@ -471,7 +471,7 @@ export default function App() {
             onClick={() => setShowSavedModal(true)}
           >
             <Bookmark size={18} />
-            <span>Leitner{dueCount > 0 ? ` (${dueCount})` : ''}</span>
+            <span>Saved{dueCount > 0 ? ` (${dueCount})` : ''}</span>
           </button>
 
           <button

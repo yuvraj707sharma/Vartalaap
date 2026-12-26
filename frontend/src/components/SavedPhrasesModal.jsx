@@ -15,9 +15,9 @@ import { playVoice, unlockVoiceAudio } from '../utils/voice.js';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 const BOX_LABELS = {
-  1: 'Box 1 · Today',
-  2: 'Box 2 · 2d',
-  3: 'Box 3 · 4d',
+  1: 'Review Today',
+  2: 'In 2 Days',
+  3: 'In 4 Days',
   4: 'Mastered · 8d',
 };
 
@@ -143,11 +143,11 @@ export default function SavedPhrasesModal({
 
         {phrases.length === 0 ? (
           <p className="saved-empty">
-            No recall cards yet. Whenever the AI Coach rescues you in a scene—or you tap <b>Save</b> on your Report Card—that phrase enters <b>Box 1</b> anchored to the room!
+            No saved phrases yet. Whenever the AI Coach rescues you in a scene—or you tap <b>Save</b> on your Report Card—that phrase is saved here so you can practice it again!
           </p>
         ) : visiblePhrases.length === 0 ? (
           <p className="saved-empty">
-            All caught up for today! Every card has graduated to a later Leitner interval. Switch to <b>All Saved</b> to review anytime.
+            All caught up for today! Every phrase is scheduled for later practice. Switch to <b>All Saved</b> to review anytime.
           </p>
         ) : (
           <div className="saved-list">
@@ -231,7 +231,7 @@ export default function SavedPhrasesModal({
                           onReviewCard(item.english, true);
                         }}
                       >
-                        <Check size={13} /> Recalled (+Box)
+                        <Check size={13} /> Remembered!
                       </button>
                       <button
                         type="button"
@@ -241,7 +241,7 @@ export default function SavedPhrasesModal({
                           onReviewCard(item.english, false);
                         }}
                       >
-                        <RotateCcw size={13} /> Still Tough (Box 1)
+                        <RotateCcw size={13} /> Need More Practice
                       </button>
                     </div>
                   )}

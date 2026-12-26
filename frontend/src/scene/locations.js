@@ -169,6 +169,7 @@ export function createSessionScenario(loc, targetLang = 'en-IN', brief = null) {
     ...loc,
     sessionSeed: seed,
     greeting,
+    openingPanel: brief?.openingPanel || [],
     twistPrompt: twistsPool[seed % twistsPool.length],
     goal: brief?.goal || loc.goal,
     customTopic: brief?.topic || '',

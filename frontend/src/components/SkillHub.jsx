@@ -44,9 +44,9 @@ export default function SkillHub({
       {dueReviewCount > 0 && (
         <button type="button" className="due-warmup-banner" onClick={onOpenLeitner}>
           <span>
-            🧠 <strong>{dueReviewCount} Leitner card{dueReviewCount > 1 ? 's' : ''}</strong> due for 2-min spaced recall
+            🧠 <strong>{dueReviewCount} saved phrase{dueReviewCount > 1 ? 's' : ''}</strong> due for 2-min practice
           </span>
-          <span className="due-warmup-banner__cta">Review now →</span>
+          <span className="due-warmup-banner__cta">Practice now →</span>
         </button>
       )}
 
@@ -153,7 +153,7 @@ export function ProfilePanel({ profile, onUpdateProfile, onResetOnboarding }) {
           </div>
           <div className="profile-stat">
             <strong>{profile?.savedPhrases?.length || 0}</strong>
-            <span>Leitner Cards</span>
+            <span>Saved Phrases</span>
           </div>
         </div>
 

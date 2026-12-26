@@ -20,18 +20,26 @@ type TopicBriefRequest struct {
 	TargetLang string `json:"targetLang,omitempty"`
 }
 
+type PanelLine struct {
+	Text          string `json:"text"`
+	SpeakerName   string `json:"speakerName"`
+	SpeakerGender string `json:"speakerGender"`
+	SpeakerRole   string `json:"speakerRole"`
+}
+
 type TopicBriefResponse struct {
-	Topic         string   `json:"topic"`
-	LiveContext   string   `json:"liveContext"`
-	Bullets       []string `json:"bullets"`
-	OpeningLine   string   `json:"openingLine"`
-	SuggestedHook string   `json:"suggestedHook"`
-	Goal          string   `json:"goal"`
-	SpeakerName   string   `json:"speakerName"`
-	SpeakerGender string   `json:"speakerGender"`
-	SpeakerRole   string   `json:"speakerRole"`
-	Engine        string   `json:"engine"`
-	LatencyMs     int64    `json:"latencyMs"`
+	Topic         string      `json:"topic"`
+	LiveContext   string      `json:"liveContext"`
+	Bullets       []string    `json:"bullets"`
+	OpeningLine   string      `json:"openingLine"`
+	OpeningPanel  []PanelLine `json:"openingPanel,omitempty"`
+	SuggestedHook string      `json:"suggestedHook"`
+	Goal          string      `json:"goal"`
+	SpeakerName   string      `json:"speakerName"`
+	SpeakerGender string      `json:"speakerGender"`
+	SpeakerRole   string      `json:"speakerRole"`
+	Engine        string      `json:"engine"`
+	LatencyMs     int64       `json:"latencyMs"`
 }
 
 type rssFeed struct {
@@ -209,11 +217,16 @@ func handleTopicBrief(w http.ResponseWriter, r *http.Request) {
 	key := sarvamKey()
 	if key == "" {
 		opening, hook, goal := fallbackTopicBrief(reqData.SceneID, topic, nativeSpec, targetSpec)
+		var panel []PanelLine
+		if reqData.SceneID == "debate" {
+			panel = fallbackDebatePanel(topic, targetSpec, opening)
+		}
 		writeJSON(w, http.StatusOK, TopicBriefResponse{
 			Topic:         topic,
 			LiveContext:   liveContext,
 			Bullets:       bullets,
 			OpeningLine:   opening,
+			OpeningPanel:  panel,
 			SuggestedHook: hook,
 			Goal:          goal,
 			SpeakerName:   speakerName,
@@ -231,41 +244,59 @@ func handleTopicBrief(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var rolePrompt string
+	var sys string
 	switch reqData.SceneID {
 	case "debate":
 		rolePrompt = fmt.Sprintf(
-			`You are %s kicking off a lively multi-turn debate in %s (use %s script) on the topic %q. Ground your opening in these real-world facts if relevant: %q. Ask the learner for their opening stand in 1-2 crisp, inviting sentences. Also provide a 1-sentence suggestedHook in %s they could start with, and a short 6-10 word goal.`,
-			speakerName, targetSpec.Name, targetSpec.Name, topic, liveContext, targetSpec.Name,
+			`You are scripting the fast, punchy opening of a live debate panel in %s (use %s script) on %q. Context: %q.
+Write 3 VERY SHORT spoken turns (12–18 words EACH—no long speeches!):
+1. "Ananya · Moderator" (female, moderator): 1 short sentence opening the motion and handing to Rohan.
+2. "Rohan · Pro-Motion" (male, opponent_1): 1 bold 15-word point backing the motion using a concrete detail.
+3. "Meera · Counter-Debater" (female, opponent_2): 1 sharp 15-word counter to Rohan, ending with a direct question to the learner.
+Also give a 1-sentence suggestedHook in %s and a 6-10 word goal.`,
+			targetSpec.Name, targetSpec.Name, topic, liveContext, targetSpec.Name,
 		)
+		sys = rolePrompt + "\nReturn ONLY valid JSON: {\"openingLine\":\"...\",\"openingPanel\":[{\"speakerName\":\"Ananya · Moderator\",\"speakerGender\":\"female\",\"speakerRole\":\"moderator\",\"text\":\"...\"},{\"speakerName\":\"Rohan · Pro-Motion\",\"speakerGender\":\"male\",\"speakerRole\":\"opponent_1\",\"text\":\"...\"},{\"speakerName\":\"Meera · Counter-Debater\",\"speakerGender\":\"female\",\"speakerRole\":\"opponent_2\",\"text\":\"...\"}],\"suggestedHook\":\"...\",\"goal\":\"...\"}"
 	case "learn_skill":
 		rolePrompt = fmt.Sprintf(
 			`You are %s, a super fun Indian kid-to-kid ELI5 buddy teaching %q to a friend in %s (writing %s words in native script, weaving key %s terms cleanly). Use these real facts if helpful: %q. Start with a warm playful 2-sentence hook using a desi analogy (like Aloo ke Parathe, Chole Bhature, Chai Tapri, or Gully Cricket) and ask what part they want to explore first! Also provide a short suggestedHook in %s and a 6-10 word goal.`,
 			speakerName, topic, nativeSpec.Name, nativeSpec.Name, targetSpec.Name, liveContext, nativeSpec.Name,
 		)
+		sys = rolePrompt + "\nReturn ONLY valid JSON: {\"openingLine\":\"...\",\"suggestedHook\":\"...\",\"goal\":\"...\"}"
 	default:
 		rolePrompt = fmt.Sprintf(
 			`You are %s welcoming a speaker onto the Public Speaking Stage to talk about %q in %s (use %s script). Real-world context: %q. Welcome them warmly in 1-2 energetic sentences and invite their opening pitch. Also provide a crisp 1-sentence suggestedHook in %s and a 6-10 word goal.`,
 			speakerName, topic, targetSpec.Name, targetSpec.Name, liveContext, targetSpec.Name,
 		)
+		sys = rolePrompt + "\nReturn ONLY valid JSON: {\"openingLine\":\"...\",\"suggestedHook\":\"...\",\"goal\":\"...\"}"
 	}
 
-	sys := rolePrompt + "\nReturn ONLY valid JSON: {\"openingLine\":\"...\",\"suggestedHook\":\"...\",\"goal\":\"...\"}"
 	raw, err := callSarvamChat(key, []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": "Topic: " + topic},
-	}, 260)
+	}, 420)
 
 	opening, hook, goal := fallbackTopicBrief(reqData.SceneID, topic, nativeSpec, targetSpec)
+	var openingPanel []PanelLine
 	engine := "sarvam"
 	if err == nil {
 		var parsed struct {
-			OpeningLine   string `json:"openingLine"`
-			SuggestedHook string `json:"suggestedHook"`
-			Goal          string `json:"goal"`
+			OpeningLine   string      `json:"openingLine"`
+			OpeningPanel  []PanelLine `json:"openingPanel"`
+			SuggestedHook string      `json:"suggestedHook"`
+			Goal          string      `json:"goal"`
 		}
 		if json.Unmarshal([]byte(extractJSONObject(raw)), &parsed) == nil {
 			if strings.TrimSpace(parsed.OpeningLine) != "" {
 				opening = strings.TrimSpace(parsed.OpeningLine)
+			}
+			for _, pl := range parsed.OpeningPanel {
+				if strings.TrimSpace(pl.Text) != "" && strings.TrimSpace(pl.SpeakerName) != "" {
+					openingPanel = append(openingPanel, pl)
+				}
+			}
+			if len(openingPanel) > 0 && strings.TrimSpace(openingPanel[0].Text) != "" {
+				opening = strings.TrimSpace(openingPanel[0].Text)
 			}
 			if strings.TrimSpace(parsed.SuggestedHook) != "" {
 				hook = strings.TrimSpace(parsed.SuggestedHook)
@@ -279,11 +310,16 @@ func handleTopicBrief(w http.ResponseWriter, r *http.Request) {
 		engine = "local"
 	}
 
+	if reqData.SceneID == "debate" && len(openingPanel) < 2 {
+		openingPanel = fallbackDebatePanel(topic, targetSpec, opening)
+	}
+
 	writeJSON(w, http.StatusOK, TopicBriefResponse{
 		Topic:         topic,
 		LiveContext:   liveContext,
 		Bullets:       bullets,
 		OpeningLine:   opening,
+		OpeningPanel:  openingPanel,
 		SuggestedHook: hook,
 		Goal:          goal,
 		SpeakerName:   speakerName,
@@ -292,6 +328,33 @@ func handleTopicBrief(w http.ResponseWriter, r *http.Request) {
 		Engine:        engine,
 		LatencyMs:     time.Since(start).Milliseconds(),
 	})
+}
+
+func fallbackDebatePanel(topic string, targetSpec coachLanguageSpec, modOpening string) []PanelLine {
+	first := strings.TrimSpace(modOpening)
+	if first == "" {
+		first = fmt.Sprintf("Welcome to the Debate Arena! Tonight's motion is %q. Rohan, kick us off!", topic)
+	}
+	return []PanelLine{
+		{
+			SpeakerName:   "Ananya · Moderator",
+			SpeakerGender: "female",
+			SpeakerRole:   "moderator",
+			Text:          first,
+		},
+		{
+			SpeakerName:   "Rohan · Pro-Motion",
+			SpeakerGender: "male",
+			SpeakerRole:   "opponent_1",
+			Text:          fmt.Sprintf("Honestly, looking at %s in practice, the real upside is clear—waiting around only keeps people behind.", topic),
+		},
+		{
+			SpeakerName:   "Meera · Counter-Debater",
+			SpeakerGender: "female",
+			SpeakerRole:   "opponent_2",
+			Text:          fmt.Sprintf("Hold on, Rohan—that ignores the real risks! What do you think in %s—do you back Rohan or me?", targetSpec.Name),
+		},
+	}
 }
 
 func fallbackTopicBrief(sceneID, topic string, nativeSpec, targetSpec coachLanguageSpec) (opening, hook, goal string) {

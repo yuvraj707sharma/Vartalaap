@@ -38,6 +38,7 @@ import {
   createStreamingMp3Player,
   playAudioBase64,
   playVoice,
+  prefetchVoice,
   stopVoice,
   unlockVoiceAudio,
 } from '../utils/voice.js';
@@ -87,6 +88,10 @@ export default function ConversationScene({
     },
   ]);
   const [activeSpeaker, setActiveSpeaker] = useState(initialSpeaker);
+  const activeSpeakerRef = useRef(initialSpeaker);
+  activeSpeakerRef.current = activeSpeaker;
+  const panelSeqRef = useRef(0);
+  const idleNudgeCountRef = useRef(0);
   const [step, setStep] = useState(0);
   const [helpLevel, setHelpLevel] = useState(0);
   const [mustRepeatSolo, setMustRepeatSolo] = useState(false);
@@ -140,8 +145,9 @@ export default function ConversationScene({
       const onEnd = () => {
         if (role === 'npc') setIsSpeakingNpc(false);
       };
+      const meta = speakerMetaOverride || activeSpeakerRef.current;
       if (inlineData?.audioBase64) {
-        playAudioBase64({
+        return playAudioBase64({
           base64: inlineData.audioBase64,
           mimeType: inlineData.audioMimeType || 'audio/mpeg',
           speaker: inlineData.audioSpeaker || '',
@@ -152,41 +158,176 @@ export default function ConversationScene({
           onStart,
           onEnd,
         });
-        return;
       }
-      playVoice({
+      return playVoice({
         text,
         role,
         languageCode: lang,
         sceneId: location.id,
         nativeLang: effectiveNativeLang,
         targetLang: effectiveTargetLang,
-        speakerGender: speakerMetaOverride?.gender || activeSpeaker.gender,
-        speakerRole: speakerMetaOverride?.role || activeSpeaker.role,
+        speakerGender: meta?.gender || 'female',
+        speakerRole: meta?.role || 'npc',
         onStart,
         onEnd,
       });
     },
-    [location.id, effectiveNativeLang, effectiveTargetLang, activeSpeaker.gender, activeSpeaker.role]
+    [location.id, effectiveNativeLang, effectiveTargetLang]
   );
 
   const speakLine = useCallback(
-    (text, role, lang, speakerMetaOverride = null) => {
-      playServerOrFetchVoice(text, role, lang, null, speakerMetaOverride);
-    },
+    (text, role, lang, speakerMetaOverride = null) =>
+      playServerOrFetchVoice(text, role, lang, null, speakerMetaOverride),
     [playServerOrFetchVoice]
   );
 
+  // Opening greeting or live multi-speaker Debate Panel kickoff (Ananya -> Rohan -> Meera)
   useEffect(() => {
-    speakLine(location.greeting, 'npc', npcReplyLang, {
-      gender: location.initialSpeakerGender || 'female',
-      role: location.initialSpeakerRole || 'npc',
-    });
+    const seq = ++panelSeqRef.current;
+    const panel = Array.isArray(location.openingPanel) && location.openingPanel.length > 1
+      ? location.openingPanel
+      : null;
+
+    if (!panel) {
+      speakLine(location.greeting, 'npc', npcReplyLang, {
+        gender: location.initialSpeakerGender || 'female',
+        role: location.initialSpeakerRole || 'npc',
+      });
+      return () => {
+        panelSeqRef.current += 1;
+        stopVoice();
+        stopStageAmbience();
+      };
+    }
+
+    let cancelled = false;
+    const runPanel = async () => {
+      // Prefetch upcoming panelist audio immediately so voice handoffs feel instant
+      panel.slice(1).forEach((pl) => {
+        prefetchVoice({
+          text: pl.text,
+          role: 'npc',
+          languageCode: npcReplyLang,
+          sceneId: location.id,
+          nativeLang: effectiveNativeLang,
+          targetLang: effectiveTargetLang,
+          speakerGender: pl.speakerGender,
+          speakerRole: pl.speakerRole,
+        });
+      });
+
+      const first = panel[0];
+      setStatusNote(`${first.speakerName} opened the motion — other panelists are jumping in...`);
+      await speakLine(first.text, 'npc', npcReplyLang, {
+        gender: first.speakerGender,
+        role: first.speakerRole,
+      });
+
+      for (let i = 1; i < panel.length; i += 1) {
+        if (cancelled || seq !== panelSeqRef.current) return;
+        await new Promise((r) => setTimeout(r, 260));
+        if (cancelled || seq !== panelSeqRef.current) return;
+
+        const pl = panel[i];
+        const nextMeta = {
+          name: pl.speakerName,
+          gender: pl.speakerGender,
+          role: pl.speakerRole,
+        };
+        setActiveSpeaker(nextMeta);
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: 'npc',
+            text: pl.text,
+            isSurprise: false,
+            speakerName: pl.speakerName,
+            speakerGender: pl.speakerGender,
+            speakerRole: pl.speakerRole,
+          },
+        ]);
+        setStatusNote(`${pl.speakerName} is speaking — hold Mic anytime to jump in!`);
+        await speakLine(pl.text, 'npc', npcReplyLang, {
+          gender: pl.speakerGender,
+          role: pl.speakerRole,
+        });
+      }
+
+      if (!cancelled && seq === panelSeqRef.current) {
+        setStatusNote('Your turn! Hold Mic (or Space) to weigh in on the debate.');
+      }
+    };
+
+    runPanel();
     return () => {
+      cancelled = true;
+      panelSeqRef.current += 1;
       stopVoice();
       stopStageAmbience();
     };
-  }, [location, npcReplyLang, speakLine]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.sessionSeed]);
+
+  // If the learner stays quiet in Debate Arena, panelists keep the debate alive instead of dead silence
+  useEffect(() => {
+    if (
+      location.id !== 'debate' ||
+      completed ||
+      isRecording ||
+      isThinking ||
+      isSpeakingNpc ||
+      tutorPopup ||
+      hintText ||
+      idleNudgeCountRef.current >= 2
+    ) {
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      const nIdx = idleNudgeCountRef.current;
+      idleNudgeCountRef.current += 1;
+      const isRohan = nIdx % 2 === 0;
+      const nextSpeaker = isRohan
+        ? { name: 'Rohan · Pro-Motion', gender: 'male', role: 'opponent_1' }
+        : { name: 'Meera · Counter-Debater', gender: 'female', role: 'opponent_2' };
+      const topicShort = location.customTopic || 'this issue';
+      const nudgeText = isRohan
+        ? `Hey ${profile?.name || 'there'}, silence helps nobody on ${topicShort}! Tell us one quick reason—for or against?`
+        : `Meera here—don't sit on the fence! Even one bold sentence about ${topicShort} shifts the room.`;
+
+      setActiveSpeaker(nextSpeaker);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'npc',
+          text: nudgeText,
+          isSurprise: false,
+          speakerName: nextSpeaker.name,
+          speakerGender: nextSpeaker.gender,
+          speakerRole: nextSpeaker.role,
+        },
+      ]);
+      setStatusNote(`${nextSpeaker.name} nudged you — hold Mic to reply!`);
+      speakLine(nudgeText, 'npc', npcReplyLang, {
+        gender: nextSpeaker.gender,
+        role: nextSpeaker.role,
+      });
+    }, 9000);
+
+    return () => clearTimeout(timer);
+  }, [
+    completed,
+    hintText,
+    isRecording,
+    isSpeakingNpc,
+    isThinking,
+    location.customTopic,
+    location.id,
+    npcReplyLang,
+    profile?.name,
+    speakLine,
+    tutorPopup,
+  ]);
 
   useEffect(() => {
     if (completed) return undefined;
@@ -522,6 +663,7 @@ export default function ConversationScene({
 
   const startRecording = useCallback(async () => {
     if (isRecording || isThinking || completed) return;
+    panelSeqRef.current += 1; // Let learner interrupt opening debate panel anytime
     stopVoice();
     rtClientRef.current?.cancel();
     streamPlayerRef.current = null;

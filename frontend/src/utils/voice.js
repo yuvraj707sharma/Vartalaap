@@ -3,6 +3,7 @@ const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 let sharedAudio = null;
 let currentBlobUrl = null;
 let playSeq = 0;
+let cancelPendingResolve = null;
 
 // Tiny in-memory cache so scene greetings play instantaneously (<50ms) on pin tap.
 const audioCache = new Map();
@@ -31,6 +32,11 @@ function getSharedAudio() {
 
 export function stopVoice() {
   playSeq += 1;
+  if (cancelPendingResolve) {
+    const fn = cancelPendingResolve;
+    cancelPendingResolve = null;
+    fn('cancelled');
+  }
   if (sharedAudio) {
     try {
       sharedAudio.pause();
@@ -152,12 +158,22 @@ export async function playAudioBase64({
 
   let playErrReason = '';
   await new Promise((resolve) => {
-    audio.onended = () => resolve('ended');
-    audio.onerror = () => resolve('error');
+    let settled = false;
+    const finish = (tag) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(safetyTimer);
+      if (cancelPendingResolve === finish) cancelPendingResolve = null;
+      resolve(tag);
+    };
+    const safetyTimer = setTimeout(() => finish('timeout'), 18000);
+    cancelPendingResolve = finish;
+    audio.onended = () => finish('ended');
+    audio.onerror = () => finish('error');
     audio.src = blobUrl;
     audio.play().catch((err) => {
       playErrReason = `autoplay_or_play_error:${err?.name || 'error'}`;
-      resolve('blocked');
+      finish('blocked');
     });
   });
 
@@ -186,18 +202,36 @@ export async function playAudioBase64({
 
 function playBrowserSpeech(text, role, languageCode, onStart, onEnd, reason = '') {
   onStart?.();
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = languageCode || (role === 'tutor' ? 'hi-IN' : 'en-IN');
-    utter.rate = role === 'tutor' ? 1.0 : 1.02;
-    utter.onend = () => onEnd?.();
-    utter.onerror = () => onEnd?.();
-    window.speechSynthesis.speak(utter);
-    return { engine: 'browser', reason };
-  }
-  setTimeout(() => onEnd?.(), 1400);
-  return { engine: 'none', reason };
+  const estMs = Math.min(4800, Math.max(1200, (text || '').length * 42));
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (engineLabel) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (cancelPendingResolve === finishCancel) cancelPendingResolve = null;
+      onEnd?.();
+      resolve({ engine: engineLabel, reason });
+    };
+    const finishCancel = () => finish('cancelled');
+    cancelPendingResolve = finishCancel;
+    const timer = setTimeout(() => finish('browser'), estMs);
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = languageCode || (role === 'tutor' ? 'hi-IN' : 'en-IN');
+        utter.rate = role === 'tutor' ? 1.0 : 1.02;
+        utter.onend = () => finish('browser');
+        utter.onerror = () => finish('browser');
+        window.speechSynthesis.speak(utter);
+        return;
+      } catch {
+        // Fallback timer handles resolution cleanly
+      }
+    }
+  });
 }
 
 export async function playVoice({
@@ -274,12 +308,22 @@ export async function playVoice({
       currentBlobUrl = blobUrl;
 
       await new Promise((resolve) => {
-        audio.onended = () => resolve('ended');
-        audio.onerror = () => resolve('error');
+        let settled = false;
+        const finish = (tag) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(safetyTimer);
+          if (cancelPendingResolve === finish) cancelPendingResolve = null;
+          resolve(tag);
+        };
+        const safetyTimer = setTimeout(() => finish('timeout'), 18000);
+        cancelPendingResolve = finish;
+        audio.onended = () => finish('ended');
+        audio.onerror = () => finish('error');
         audio.src = blobUrl;
         audio.play().catch((err) => {
           fallbackReason = `autoplay_or_play_error:${err?.name || 'error'}`;
-          resolve('blocked');
+          finish('blocked');
         });
       });
 

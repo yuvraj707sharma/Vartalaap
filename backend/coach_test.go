@@ -132,11 +132,15 @@ func TestVartalaap2MultiTurnAndGrounding(t *testing.T) {
 		t.Fatalf("expected multi-gender Tamil speakers, got male=%s female=%s", vpMale.Speaker, vpFemale.Speaker)
 	}
 
-	// 5. Offline fallback topic brief works for all 3 topic modes
+	// 5. Offline fallback topic brief & 3-voice Debate panel work cleanly
 	for _, mode := range []string{"debate", "public_speaking", "learn_skill"} {
 		opening, hook, goal := fallbackTopicBrief(mode, "UPI Digital Payments", coachLanguages["hi-IN"], coachLanguages["en-IN"])
 		if opening == "" || hook == "" || goal == "" {
 			t.Fatalf("incomplete topic brief for mode %s: opening=%q hook=%q goal=%q", mode, opening, hook, goal)
 		}
+	}
+	panel := fallbackDebatePanel("AI tutors in colleges", coachLanguages["en-IN"], "")
+	if len(panel) != 3 || panel[1].SpeakerGender != "male" || panel[2].SpeakerGender != "female" {
+		t.Fatalf("expected 3 multi-gender panelists in fallbackDebatePanel, got %+v", panel)
 	}
 }
