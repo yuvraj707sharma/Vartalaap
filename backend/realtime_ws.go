@@ -173,7 +173,7 @@ func dialSarvamTTSWS(key string) (*websocket.Conn, error) {
 	return conn, err
 }
 
-func streamSarvamTTSWS(ctx context.Context, key, text, role, langCode, sceneID, coachLang string, preDialed *websocket.Conn, emit func(any)) bool {
+func streamSarvamTTSWS(ctx context.Context, key, text, role, langCode, sceneID, speakerGender, targetLang, nativeLang string, preDialed *websocket.Conn, emit func(any)) bool {
 	if strings.TrimSpace(text) == "" || key == "" {
 		if preDialed != nil {
 			_ = preDialed.Close()
@@ -181,7 +181,7 @@ func streamSarvamTTSWS(ctx context.Context, key, text, role, langCode, sceneID, 
 		return false
 	}
 
-	vp := pickVoiceProfile(role, sceneID, coachLang)
+	vp := pickPersonaVoice(role, sceneID, speakerGender, targetLang, nativeLang)
 	speaker, defaultLang, pace, pitch := vp.Speaker, vp.Lang, vp.Pace, vp.Pitch
 	lang := langCode
 	if lang == "" {
@@ -482,15 +482,26 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 
 				preDialed := <-ttsConnCh
 				if key != "" && ctx.Err() == nil {
+					nativeCode := strings.TrimSpace(reqData.NativeLang)
+					if nativeCode == "" {
+						nativeCode = reqData.CoachLang
+					}
+					targetSpec := resolveLanguage(reqData.TargetLang, "en-IN")
+					nativeSpec := resolveLanguage(nativeCode, "hi-IN")
 					var spokenText, role, lang string
 					if out.Mode == "npc" {
-						spokenText, role, lang = out.NpcReply, "npc", "en-IN"
+						spokenText, role, lang = out.NpcReply, "npc", targetSpec.TTSCode
+						if reqData.SceneID == "learn_skill" {
+							lang = nativeSpec.TTSCode
+						}
+						if out.SpeakerRole != "" {
+							role = out.SpeakerRole
+						}
 					} else if out.Mode == "tutor" {
-						spec := resolveCoachLanguage(reqData.CoachLang)
-						spokenText, role, lang = out.TutorHindi, "tutor", spec.TTSCode
+						spokenText, role, lang = out.TutorHindi, "tutor", nativeSpec.TTSCode
 					}
 					if spokenText != "" {
-						if streamSarvamTTSWS(ctx, key, spokenText, role, lang, reqData.SceneID, reqData.CoachLang, preDialed, emit) {
+						if streamSarvamTTSWS(ctx, key, spokenText, role, lang, reqData.SceneID, out.SpeakerGender, reqData.TargetLang, nativeCode, preDialed, emit) {
 							wsCost += calcTTSCostPaise(spokenText)
 						}
 						if wsCost > 0 {

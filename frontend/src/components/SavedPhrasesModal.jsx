@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bookmark,
   Check,
@@ -10,7 +10,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { COACH_LANGUAGES } from '../scene/locations.js';
+import { ALL_LANGUAGES, COACH_LANGUAGES } from '../scene/locations.js';
 import { playVoice, unlockVoiceAudio } from '../utils/voice.js';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
@@ -33,6 +33,14 @@ export default function SavedPhrasesModal({
   const [translatingKey, setTranslatingKey] = useState('');
   const [tab, setTab] = useState('due'); // 'due' | 'all'
   const [revealedKeys, setRevealedKeys] = useState({});
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   const now = Date.now();
   const duePhrases = phrases.filter((p) => (p.nextReviewAt || 0) <= now);
@@ -81,7 +89,7 @@ export default function SavedPhrasesModal({
   };
 
   const activeLangSpec =
-    COACH_LANGUAGES.find((l) => l.code === targetLang) || COACH_LANGUAGES[0];
+    ALL_LANGUAGES.find((l) => l.code === targetLang) || COACH_LANGUAGES[0];
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="saved-title">

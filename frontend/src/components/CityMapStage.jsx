@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Briefcase, Check, Coffee, Sparkles, Trees } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Briefcase, Check, Coffee, Sparkles, Trees } from 'lucide-react';
 import { JAIPUR_LOCATIONS } from '../scene/locations.js';
 
 const PIN_ICONS = {
@@ -8,16 +8,9 @@ const PIN_ICONS = {
   park: Trees,
 };
 
-export default function CityMapStage({ completedIds, onOpenLocation }) {
+export default function CityMapStage({ completedIds, onOpenLocation, onBackToHub }) {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [zoomTarget, setZoomTarget] = useState(null);
-  const viewportRef = useRef(null);
-
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el || el.scrollWidth <= el.clientWidth) return;
-    el.scrollLeft = Math.round((el.scrollWidth - el.clientWidth) * 0.44);
-  }, []);
 
   const handleMouseMove = (e) => {
     if (window.innerWidth < 768) return;
@@ -50,8 +43,17 @@ export default function CityMapStage({ completedIds, onOpenLocation }) {
 
   return (
     <div className="map-screen-shell">
+      <div className="map-subbar">
+        {onBackToHub && (
+          <button type="button" className="ghost-btn map-back-btn" onClick={onBackToHub}>
+            <ArrowLeft size={15} />
+            <span>All Skills</span>
+          </button>
+        )}
+        <span className="map-subbar__hint">Tap a Jaipur pin or choose a room below</span>
+      </div>
+
       <div
-        ref={viewportRef}
         className="svg-map-viewport"
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}

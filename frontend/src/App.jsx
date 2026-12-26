@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bookmark, ChevronDown, HelpCircle, Languages, RotateCcw, Trophy } from 'lucide-react';
+import {
+  Bookmark,
+  Compass,
+  HelpCircle,
+  Home,
+  RotateCcw,
+  Trophy,
+  User,
+} from 'lucide-react';
+import OnboardingFlow from './components/OnboardingFlow.jsx';
+import SkillHub, { ProfilePanel } from './components/SkillHub.jsx';
+import TopicPickerModal from './components/TopicPickerModal.jsx';
 import CityMapStage from './components/CityMapStage.jsx';
-import SkillCityStage from './components/SkillCityStage.jsx';
-import SkillPickerModal from './components/SkillPickerModal.jsx';
 import AnimatedGuideOverlay from './components/AnimatedGuideOverlay.jsx';
 import ConversationScene from './components/ConversationScene.jsx';
 import SavedPhrasesModal from './components/SavedPhrasesModal.jsx';
 import RealLifeChallengeModal from './components/RealLifeChallengeModal.jsx';
 import {
-  COACH_LANGUAGES,
   JAIPUR_LOCATIONS,
-  SKILLS,
-  STUDIO_LOCATIONS,
   createSessionScenario,
+  findLanguage,
 } from './scene/locations.js';
 import { prefetchVoice, unlockVoiceAudio } from './utils/voice.js';
 import './App.css';
-import './theme.css';
 
 const STORAGE_KEY = 'vartalaap_profile_v2';
 const REAL_LIFE_MINUTES_MS = 12 * 60 * 1000;
@@ -24,22 +30,40 @@ const REAL_LIFE_MINUTES_MS = 12 * 60 * 1000;
 function loadProfile() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        name: parsed.name || '',
+        nativeLang: parsed.nativeLang || parsed.coachLang || 'hi-IN',
+        targetLang: parsed.targetLang || 'en-IN',
+        coachLang: parsed.nativeLang || parsed.coachLang || 'hi-IN',
+        onboarded: Boolean(parsed.onboarded),
+        points: parsed.points || 0,
+        completedIds: Array.isArray(parsed.completedIds) ? parsed.completedIds : [],
+        savedPhrases: Array.isArray(parsed.savedPhrases) ? parsed.savedPhrases : [],
+        seenGuide: Boolean(parsed.seenGuide),
+      };
+    }
   } catch {
     // Ignore storage issues
   }
   return {
+    name: '',
+    nativeLang: 'hi-IN',
+    targetLang: 'en-IN',
+    coachLang: 'hi-IN',
+    onboarded: false,
     points: 0,
     completedIds: [],
     savedPhrases: [],
-    selectedSkillId: null,
     seenGuide: false,
   };
 }
 
 export default function App() {
   const [profile, setProfile] = useState(loadProfile);
-  const [showSkillPicker, setShowSkillPicker] = useState(() => !loadProfile().selectedSkillId);
+  const [activeView, setActiveView] = useState('hub'); // 'hub' | 'jaipur' | 'profile'
+  const [topicModule, setTopicModule] = useState(null);
   const [showGuide, setShowGuide] = useState(false);
   const [showSavedModal, setShowSavedModal] = useState(false);
   const [activeLocation, setActiveLocation] = useState(null);
@@ -49,10 +73,14 @@ export default function App() {
   const sessionStartRef = useRef(Date.now());
   const nudgedThisSessionRef = useRef(false);
 
-  const activeSkill =
-    SKILLS.find((s) => s.id === profile.selectedSkillId) || SKILLS[0];
-  const coachLang = profile.coachLang || 'hi-IN';
-  const isStudioCity = activeSkill.cityId === 'studio';
+  const nativeLang = profile.nativeLang || profile.coachLang || 'hi-IN';
+  const targetLang = profile.targetLang || 'en-IN';
+  const nativeSpec = findLanguage(nativeLang, 'hi-IN');
+  const targetSpec = findLanguage(targetLang, 'en-IN');
+
+  const dueCount = profile.savedPhrases.filter(
+    (p) => (p.nextReviewAt || 0) <= Date.now()
+  ).length;
 
   useEffect(() => {
     try {
@@ -78,27 +106,48 @@ export default function App() {
   }, [activeLocation, profile.completedIds.length]);
 
   useEffect(() => {
-    const locs = isStudioCity ? STUDIO_LOCATIONS : JAIPUR_LOCATIONS;
+    if (!profile.onboarded || activeView !== 'jaipur') return undefined;
     const timer = setTimeout(() => {
-      locs.forEach((loc) => {
-        prefetchVoice({
-          text: loc.greeting,
-          role: 'npc',
-          languageCode: 'en-IN',
-          sceneId: loc.id,
-        });
+      JAIPUR_LOCATIONS.forEach((loc) => {
+        const scenario = createSessionScenario(loc, targetLang);
+        const firstLine = scenario.greeting;
+        if (firstLine) {
+          prefetchVoice({
+            text: firstLine,
+            role: 'npc',
+            languageCode: targetLang,
+            targetLang,
+            nativeLang,
+            sceneId: loc.id,
+          });
+        }
       });
     }, 350);
     return () => clearTimeout(timer);
-  }, [isStudioCity]);
+  }, [profile.onboarded, activeView, targetLang, nativeLang]);
 
-  const handleSelectSkill = (skill) => {
+  const handleCompleteOnboarding = (data) => {
     unlockVoiceAudio();
-    setShowSkillPicker(false);
+    setProfile((prev) => ({
+      ...prev,
+      name: data.name,
+      nativeLang: data.nativeLang,
+      targetLang: data.targetLang,
+      coachLang: data.nativeLang,
+      onboarded: true,
+    }));
+  };
+
+  const handleUpdateProfile = (patch) => {
+    setProfile((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleOpenJaipur = () => {
+    unlockVoiceAudio();
+    setActiveView('jaipur');
     if (!profile.seenGuide) {
       setShowGuide(true);
     }
-    setProfile((prev) => ({ ...prev, selectedSkillId: skill.id }));
   };
 
   const handleFinishGuide = () => {
@@ -106,11 +155,18 @@ export default function App() {
     setProfile((prev) => ({ ...prev, seenGuide: true }));
   };
 
-  const handleOpenLocation = useCallback((loc) => {
-    unlockVoiceAudio();
-    // Generate a fresh scenario seed & surprise twist on every visit
-    setActiveLocation(createSessionScenario(loc));
-  }, []);
+  const handleOpenLocation = useCallback(
+    (loc, brief = null) => {
+      unlockVoiceAudio();
+      setActiveLocation(createSessionScenario(loc, targetLang, brief));
+    },
+    [targetLang]
+  );
+
+  const handleLaunchTopicBrief = (mod, brief) => {
+    setTopicModule(null);
+    handleOpenLocation(mod, brief);
+  };
 
   const handleCompleteLocation = useCallback((locId, taskText) => {
     if (taskText) setLatestRealLifeTask(taskText);
@@ -186,7 +242,7 @@ export default function App() {
     }));
   }, []);
 
-  const handleBackToMap = useCallback(() => {
+  const handleBackToShell = useCallback(() => {
     setActiveLocation(null);
     if (!nudgedThisSessionRef.current && profile.completedIds.length >= 2) {
       nudgedThisSessionRef.current = true;
@@ -201,119 +257,234 @@ export default function App() {
     setProfile((prev) => ({ ...prev, completedIds: [] }));
   };
 
+  if (!profile.onboarded) {
+    return (
+      <OnboardingFlow
+        initialProfile={profile}
+        onComplete={handleCompleteOnboarding}
+      />
+    );
+  }
+
   return (
-    <div className="app-root">
-      {isStudioCity ? (
-        <SkillCityStage
-          completedIds={profile.completedIds}
-          activeSkillId={activeSkill.id}
-          onOpenLocation={handleOpenLocation}
-        />
-      ) : (
-        <CityMapStage
-          completedIds={profile.completedIds}
-          onOpenLocation={handleOpenLocation}
-        />
-      )}
-
-      {/* Unified Ink & Parchment Navigation Bar */}
-      <header className="app-topbar">
-        <div className="topbar-left">
-          <div className="topbar-brand">
-            <img src="/logo.svg" alt="Vartalaap" className="topbar-logo" />
-            <span className="topbar-wordmark">Vartalaap</span>
+    <div className="app-shell">
+      {/* Desktop Sidebar Rail (>= 960px) */}
+      <aside className="desktop-sidebar" aria-label="Main navigation">
+        <div className="desktop-sidebar__brand">
+          <img src="/logo.svg" alt="Vartalaap" className="brand-logo" />
+          <div className="brand-copy">
+            <strong>Vartalaap</strong>
+            <span>Real-World Skill Gym</span>
           </div>
-
-          <button
-            type="button"
-            className="hud-pill hud-pill--track"
-            onClick={() => setShowSkillPicker(true)}
-            title="Switch Skill or City"
-          >
-            <span className="track-dot" style={{ background: activeSkill.accent }} />
-            <span>{activeSkill.title}</span>
-            <ChevronDown size={14} />
-          </button>
         </div>
 
-        <div className="topbar-right">
-          <label className="hud-pill hud-pill--lang" title="Choose your Native AI Coach language">
-            <Languages size={14} />
-            <select
-              className="hud-lang-select"
-              aria-label="Coach language"
-              value={coachLang}
-              onChange={(e) =>
-                setProfile((prev) => ({ ...prev, coachLang: e.target.value }))
-              }
-            >
-              {COACH_LANGUAGES.map((lang) => (
-                <option key={lang.code} value={lang.code}>
-                  {lang.name} ({lang.native})
-                </option>
-              ))}
-            </select>
-          </label>
+        <nav className="desktop-sidebar__nav">
+          <button
+            type="button"
+            className={`rail-nav-btn ${activeView === 'hub' && !showSavedModal ? 'is-active' : ''}`}
+            onClick={() => {
+              setShowSavedModal(false);
+              setActiveView('hub');
+            }}
+          >
+            <Home size={18} />
+            <span>Home Hub</span>
+          </button>
 
           <button
             type="button"
-            className="hud-pill hud-pill--btn"
-            onClick={() => setShowSavedModal(true)}
-            title="Stuck-First Leitner Box & Phrasebook"
+            className={`rail-nav-btn ${activeView === 'jaipur' && !showSavedModal ? 'is-active' : ''}`}
+            onClick={() => {
+              setShowSavedModal(false);
+              handleOpenJaipur();
+            }}
           >
-            <Bookmark size={14} />
-            <span>
-              {(() => {
-                const due = profile.savedPhrases.filter(
-                  (p) => (p.nextReviewAt || 0) <= Date.now()
-                ).length;
-                return due > 0 ? `${due} due` : profile.savedPhrases.length;
-              })()}
-            </span>
+            <Compass size={18} />
+            <span>Jaipur Map</span>
           </button>
 
-          <div className="hud-pill hud-pill--score" title="Your speaking practice points">
-            <Trophy size={14} />
+          <button
+            type="button"
+            className={`rail-nav-btn ${showSavedModal ? 'is-active' : ''}`}
+            onClick={() => setShowSavedModal(true)}
+          >
+            <Bookmark size={18} />
+            <span>Leitner Box</span>
+            {dueCount > 0 && <span className="rail-badge">{dueCount}</span>}
+          </button>
+
+          <button
+            type="button"
+            className={`rail-nav-btn ${activeView === 'profile' && !showSavedModal ? 'is-active' : ''}`}
+            onClick={() => {
+              setShowSavedModal(false);
+              setActiveView('profile');
+            }}
+          >
+            <User size={18} />
+            <span>Profile</span>
+          </button>
+        </nav>
+
+        <div className="desktop-sidebar__foot">
+          <div className="sidebar-lang-card">
+            <small>Active Languages</small>
+            <strong>
+              {nativeSpec.short} → {targetSpec.short}
+            </strong>
+          </div>
+          <div className="sidebar-points-pill">
+            <Trophy size={15} />
             <span>
               <b>{profile.points}</b> {profile.points === 1 ? 'pt' : 'pts'}
             </span>
           </div>
+        </div>
+      </aside>
 
-          <button
-            type="button"
-            className="hud-pill hud-pill--icon"
-            onClick={() => setShowGuide(true)}
-            title="Quick Guide"
-            aria-label="Open guide"
-          >
-            <HelpCircle size={15} />
-          </button>
+      {/* Main Content Area */}
+      <div className="app-workspace">
+        {/* Compact Single-Row Top Bar (Mobile primary / clean utility bar on desktop) */}
+        <header className="topbar">
+          <div className="topbar__left">
+            <img src="/logo.svg" alt="Vartalaap" className="brand-logo topbar__mobile-logo" />
+            <div className="brand-copy topbar__mobile-brand">
+              <strong>Vartalaap</strong>
+            </div>
+          </div>
 
-          {profile.completedIds.length > 0 && (
+          <div className="topbar__right">
+            <button
+              type="button"
+              className="hud-pill hud-pill--btn"
+              onClick={() => setActiveView('profile')}
+              title="Change mother tongue or practice language"
+            >
+              <span>
+                {nativeSpec.short} → {targetSpec.short}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="hud-pill hud-pill--btn topbar-due-btn"
+              onClick={() => setShowSavedModal(true)}
+              title="Leitner Spaced Recall Queue"
+            >
+              <Bookmark size={14} />
+              <span>{dueCount > 0 ? `${dueCount} due` : profile.savedPhrases.length}</span>
+            </button>
+
+            <div className="hud-pill hud-pill--score" title="Your speaking practice points">
+              <Trophy size={14} />
+              <span>
+                <b>{profile.points}</b> {profile.points === 1 ? 'pt' : 'pts'}
+              </span>
+            </div>
+
             <button
               type="button"
               className="hud-pill hud-pill--icon"
-              onClick={handleResetToday}
-              title="Reset today's checkmarks"
-              aria-label="Reset progress"
+              onClick={() => setShowGuide(true)}
+              aria-label="Open quick guide"
+              title="Quick Guide"
             >
-              <RotateCcw size={14} />
+              <HelpCircle size={15} />
             </button>
-          )}
-        </div>
-      </header>
 
-      {showSkillPicker && (
-        <SkillPickerModal
-          onSelectSkill={handleSelectSkill}
-          onClose={profile.selectedSkillId ? () => setShowSkillPicker(false) : null}
+            {profile.completedIds.length > 0 && (
+              <button
+                type="button"
+                className="hud-pill hud-pill--icon"
+                onClick={handleResetToday}
+                aria-label="Reset progress"
+                title="Reset today's checkmarks"
+              >
+                <RotateCcw size={14} />
+              </button>
+            )}
+          </div>
+        </header>
+
+        <main className="main-stage-scroll">
+          {activeView === 'hub' && (
+            <SkillHub
+              profile={profile}
+              onOpenJaipur={handleOpenJaipur}
+              onSelectTopicModule={(mod) => setTopicModule(mod)}
+              onOpenProfile={() => setActiveView('profile')}
+              onOpenLeitner={() => setShowSavedModal(true)}
+              dueReviewCount={dueCount}
+            />
+          )}
+
+          {activeView === 'jaipur' && (
+            <CityMapStage
+              completedIds={profile.completedIds}
+              onOpenLocation={handleOpenLocation}
+              onBackToHub={() => setActiveView('hub')}
+            />
+          )}
+
+          {activeView === 'profile' && (
+            <ProfilePanel
+              profile={profile}
+              onUpdateProfile={handleUpdateProfile}
+              onResetOnboarding={() => handleUpdateProfile({ onboarded: false })}
+            />
+          )}
+        </main>
+
+        {/* Mobile Fixed Bottom Thumb-Zone Bar (< 960px) */}
+        <nav className="mobile-bottom-nav" aria-label="Bottom navigation">
+          <button
+            type="button"
+            className={`bottom-nav-btn ${activeView === 'hub' && !showSavedModal ? 'is-active' : ''}`}
+            onClick={() => {
+              setShowSavedModal(false);
+              setActiveView('hub');
+            }}
+          >
+            <Home size={18} />
+            <span>Home</span>
+          </button>
+
+          <button
+            type="button"
+            className={`bottom-nav-btn ${showSavedModal ? 'is-active' : ''}`}
+            onClick={() => setShowSavedModal(true)}
+          >
+            <Bookmark size={18} />
+            <span>Leitner{dueCount > 0 ? ` (${dueCount})` : ''}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`bottom-nav-btn ${activeView === 'profile' && !showSavedModal ? 'is-active' : ''}`}
+            onClick={() => {
+              setShowSavedModal(false);
+              setActiveView('profile');
+            }}
+          >
+            <User size={18} />
+            <span>Profile</span>
+          </button>
+        </nav>
+      </div>
+
+      {topicModule && (
+        <TopicPickerModal
+          module={topicModule}
+          profile={profile}
+          onClose={() => setTopicModule(null)}
+          onLaunch={handleLaunchTopicBrief}
         />
       )}
 
       {showGuide && (
         <AnimatedGuideOverlay
-          skillLabel={activeSkill.title}
-          isStudioCity={isStudioCity}
+          skillLabel="Everyday Situations & Jaipur Map"
+          isStudioCity={false}
           onFinish={handleFinishGuide}
         />
       )}
@@ -321,7 +492,7 @@ export default function App() {
       {showSavedModal && (
         <SavedPhrasesModal
           phrases={profile.savedPhrases}
-          coachLang={coachLang}
+          coachLang={nativeLang}
           onReviewCard={handleReviewLeitnerCard}
           onRemove={handleRemovePhrase}
           onClose={() => setShowSavedModal(false)}
@@ -331,11 +502,14 @@ export default function App() {
       {activeLocation && (
         <ConversationScene
           location={activeLocation}
-          coachLang={coachLang}
+          profile={profile}
+          coachLang={nativeLang}
+          nativeLang={nativeLang}
+          targetLang={targetLang}
           savedPhrases={profile.savedPhrases}
           onSavePhrase={handleSavePhrase}
           onAutoCapturePhrase={handleAutoCapturePhrase}
-          onBack={handleBackToMap}
+          onBack={handleBackToShell}
           onComplete={handleCompleteLocation}
         />
       )}

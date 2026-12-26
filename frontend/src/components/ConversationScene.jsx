@@ -2,27 +2,38 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
+  BrainCircuit,
   Briefcase,
   Check,
   CheckCircle2,
+  Clock,
   Coffee,
   Eye,
   FileUp,
+  Flag,
   Headphones,
   HelpCircle,
   Lightbulb,
   MessageSquare,
   Mic,
+  Newspaper,
+  Radio,
   Sparkles,
   Trees,
   Users,
   Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
 import SceneStageVisual from './SceneStageVisual.jsx';
-import { COACH_LANGUAGES } from '../scene/locations.js';
-
+import { findLanguage } from '../scene/locations.js';
+import {
+  playApplauseBurst,
+  playMicChime,
+  startStageAmbience,
+  stopStageAmbience,
+} from '../utils/ambience.js';
 import {
   createStreamingMp3Player,
   playAudioBase64,
@@ -34,32 +45,64 @@ import { RealtimeVoiceClient } from '../utils/realtimeVoice.js';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
+function formatTimer(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 export default function ConversationScene({
   location,
+  profile,
   coachLang = 'hi-IN',
+  nativeLang,
+  targetLang,
   savedPhrases,
   onSavePhrase,
   onAutoCapturePhrase,
   onBack,
   onComplete,
 }) {
-  const coachSpec = COACH_LANGUAGES.find((l) => l.code === coachLang) || COACH_LANGUAGES[0];
+  const effectiveNativeLang = nativeLang || profile?.nativeLang || coachLang || 'hi-IN';
+  const effectiveTargetLang = targetLang || profile?.targetLang || 'en-IN';
+  const coachSpec = findLanguage(effectiveNativeLang, 'hi-IN');
+  const targetSpec = findLanguage(effectiveTargetLang, 'en-IN');
+  const npcReplyLang = location.id === 'learn_skill' ? effectiveNativeLang : effectiveTargetLang;
+  const hasAuditoriumAmbience = location.id === 'public_speaking' || location.id === 'debate';
+
+  const initialSpeaker = {
+    name: location.initialSpeakerName || location.npcName,
+    gender: location.initialSpeakerGender || 'female',
+    role: location.initialSpeakerRole || 'npc',
+  };
+
   const [messages, setMessages] = useState([
-    { role: 'npc', text: location.greeting, isSurprise: false },
+    {
+      role: 'npc',
+      text: location.greeting,
+      isSurprise: false,
+      speakerName: initialSpeaker.name,
+      speakerGender: initialSpeaker.gender,
+      speakerRole: initialSpeaker.role,
+    },
   ]);
+  const [activeSpeaker, setActiveSpeaker] = useState(initialSpeaker);
   const [step, setStep] = useState(0);
   const [helpLevel, setHelpLevel] = useState(0);
   const [mustRepeatSolo, setMustRepeatSolo] = useState(false);
   const [hintText, setHintText] = useState('');
   const [tutorPopup, setTutorPopup] = useState(null);
   const [reportCard, setReportCard] = useState(null);
-  const [composure, setComposure] = useState(78);
+  const [composure, setComposure] = useState(80);
   const [stanceSignal, setStanceSignal] = useState('composed');
   const [completed, setCompleted] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
   const [isSpeakingNpc, setIsSpeakingNpc] = useState(false);
   const [audioFirst, setAudioFirst] = useState(false);
+  const [ambienceOn, setAmbienceOn] = useState(false);
+  const [showBullets, setShowBullets] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [revealedMsgs, setRevealedMsgs] = useState({});
   const [handsFree, setHandsFree] = useState(false);
   const [docContext, setDocContext] = useState('');
@@ -68,6 +111,8 @@ export default function ConversationScene({
   const [docTopic, setDocTopic] = useState('');
   const [isParsingDoc, setIsParsingDoc] = useState(false);
   const [statusNote, setStatusNote] = useState('Hold Mic (or Space) to speak');
+
+  const turnCount = messages.filter((m) => m.role === 'user').length;
 
   const docInputRef = useRef(null);
 
@@ -88,7 +133,7 @@ export default function ConversationScene({
   const stopRecordingRef = useRef(() => {});
 
   const playServerOrFetchVoice = useCallback(
-    (text, role, lang, inlineData) => {
+    (text, role, lang, inlineData, speakerMetaOverride = null) => {
       const onStart = () => {
         if (role === 'npc') setIsSpeakingNpc(true);
       };
@@ -114,26 +159,50 @@ export default function ConversationScene({
         role,
         languageCode: lang,
         sceneId: location.id,
+        nativeLang: effectiveNativeLang,
+        targetLang: effectiveTargetLang,
+        speakerGender: speakerMetaOverride?.gender || activeSpeaker.gender,
+        speakerRole: speakerMetaOverride?.role || activeSpeaker.role,
         onStart,
         onEnd,
       });
     },
-    [location.id]
+    [location.id, effectiveNativeLang, effectiveTargetLang, activeSpeaker.gender, activeSpeaker.role]
   );
 
   const speakLine = useCallback(
-    (text, role, lang) => {
-      playServerOrFetchVoice(text, role, lang, null);
+    (text, role, lang, speakerMetaOverride = null) => {
+      playServerOrFetchVoice(text, role, lang, null, speakerMetaOverride);
     },
     [playServerOrFetchVoice]
   );
 
   useEffect(() => {
-    speakLine(location.greeting, 'npc', 'en-IN');
+    speakLine(location.greeting, 'npc', npcReplyLang, {
+      gender: location.initialSpeakerGender || 'female',
+      role: location.initialSpeakerRole || 'npc',
+    });
     return () => {
       stopVoice();
+      stopStageAmbience();
     };
-  }, [location, speakLine]);
+  }, [location, npcReplyLang, speakLine]);
+
+  useEffect(() => {
+    if (completed) return undefined;
+    const t = setInterval(() => setElapsedSec((prev) => prev + 1), 1000);
+    return () => clearInterval(t);
+  }, [completed]);
+
+  const toggleAmbience = () => {
+    if (ambienceOn) {
+      stopStageAmbience();
+      setAmbienceOn(false);
+      return;
+    }
+    const ok = startStageAmbience(location.id === 'debate' ? 'debate' : 'auditorium');
+    setAmbienceOn(ok);
+  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -149,7 +218,7 @@ export default function ConversationScene({
       }
 
       if (data.mode === 'hint') {
-        setHintText(data.hintText || 'Try speaking one simple polite English sentence.');
+        setHintText(data.hintText || `Try speaking one polite sentence in ${targetSpec.name}.`);
         setHelpLevel(data.nextHelpLevel ?? 1);
         setTutorPopup(null);
         setStatusNote('Quick hint shown — hold Mic and try again!');
@@ -171,7 +240,7 @@ export default function ConversationScene({
           });
         }
         if (!skipAudio && data.tutorHindi) {
-          playServerOrFetchVoice(data.tutorHindi, 'tutor', coachLang, data);
+          playServerOrFetchVoice(data.tutorHindi, 'tutor', effectiveNativeLang, data);
         }
       } else {
         setHintText('');
@@ -179,39 +248,61 @@ export default function ConversationScene({
         setMustRepeatSolo(false);
         setHelpLevel(0);
 
+        const nextSpeaker = {
+          name: data.speakerName || activeSpeaker.name,
+          gender: data.speakerGender || activeSpeaker.gender,
+          role: data.speakerRole || activeSpeaker.role,
+        };
+        setActiveSpeaker(nextSpeaker);
+
         const reply = data.npcReply || 'Thank you!';
         setMessages((prev) => [
           ...prev,
-          { role: 'npc', text: reply, isSurprise: Boolean(data.isSurprise) },
+          {
+            role: 'npc',
+            text: reply,
+            isSurprise: Boolean(data.isSurprise),
+            speakerName: nextSpeaker.name,
+            speakerGender: nextSpeaker.gender,
+            speakerRole: nextSpeaker.role,
+          },
         ]);
         setStep(data.nextStep ?? step + 1);
         if (!skipAudio) {
-          playServerOrFetchVoice(reply, 'npc', 'en-IN', data);
+          playServerOrFetchVoice(reply, 'npc', npcReplyLang, data, nextSpeaker);
         }
 
         if (data.completed && !completedSentRef.current) {
           completedSentRef.current = true;
           setCompleted(true);
+          stopStageAmbience();
+          setAmbienceOn(false);
+          playApplauseBurst();
           setReportCard(data.reportCard || null);
-          setStatusNote('Scene complete! Check your Report Card below.');
+          setStatusNote('Session complete! Check your Report Card below.');
           onComplete(location.id, data.reportCard?.realLifeTask);
         } else if (data.isSurprise) {
-          setStatusNote('Surprise twist! Respond naturally in English.');
+          setStatusNote(`Surprise twist! Respond naturally in ${targetSpec.name}.`);
         } else {
-          setStatusNote('Your turn — hold Mic to reply!');
+          setStatusNote('Your turn — keep the conversation flowing!');
         }
       }
     },
     [
-      coachLang,
+      activeSpeaker.gender,
+      activeSpeaker.name,
+      activeSpeaker.role,
       coachSpec.name,
+      effectiveNativeLang,
       location.id,
       location.memoryAnchor,
       location.title,
+      npcReplyLang,
       onAutoCapturePhrase,
       onComplete,
       playServerOrFetchVoice,
       step,
+      targetSpec.name,
     ]
   );
 
@@ -230,7 +321,7 @@ export default function ConversationScene({
       setIsThinking(false);
       applyTurnResponse(data, { skipAudio: true });
       const role = data.mode === 'tutor' ? 'tutor' : 'npc';
-      const lang = role === 'tutor' ? coachLang : 'en-IN';
+      const lang = role === 'tutor' ? effectiveNativeLang : npcReplyLang;
       const text = role === 'tutor' ? data.tutorHindi : data.npcReply;
       if (text) {
         streamPlayerRef.current = createStreamingMp3Player({
@@ -280,7 +371,7 @@ export default function ConversationScene({
   }, []);
 
   const submitTurn = useCallback(
-    async (spokenText, hesitationMs = 0, overrideHelpLevel = helpLevel) => {
+    async (spokenText, hesitationMs = 0, overrideHelpLevel = helpLevel, finishSession = false) => {
       const cleaned = spokenText.trim();
       if (isThinking) return;
 
@@ -293,7 +384,7 @@ export default function ConversationScene({
       }
 
       setIsThinking(true);
-      setStatusNote('Replying...');
+      setStatusNote(finishSession ? 'Preparing your Report Card...' : 'Replying...');
 
       try {
         const res = await fetch(`${API_BASE}/api/turn`, {
@@ -306,12 +397,18 @@ export default function ConversationScene({
             userText: cleaned,
             hesitationMs,
             step,
+            turnCount: updatedHistory.filter((m) => m.role === 'user').length,
+            finishSession,
             helpLevel: overrideHelpLevel,
             mustRepeatSolo,
             twistPrompt: activeTwist,
             sessionSeed: location.sessionSeed,
             includeAudio: true,
-            coachLang,
+            coachLang: effectiveNativeLang,
+            nativeLang: effectiveNativeLang,
+            targetLang: effectiveTargetLang,
+            customTopic: location.customTopic || '',
+            liveContext: location.liveContext || '',
             documentContext: docContext,
           }),
         });
@@ -331,11 +428,14 @@ export default function ConversationScene({
       activeGoal,
       activeTwist,
       applyTurnResponse,
-      coachLang,
       docContext,
+      effectiveNativeLang,
+      effectiveTargetLang,
       helpLevel,
       isThinking,
+      location.customTopic,
       location.id,
+      location.liveContext,
       location.sessionSeed,
       messages,
       mustRepeatSolo,
@@ -366,12 +466,17 @@ export default function ConversationScene({
             fallbackTranscript: fallbackTranscript.trim(),
             hesitationMs,
             step,
+            turnCount: messages.filter((m) => m.role === 'user').length + 1,
             helpLevel,
             mustRepeatSolo,
             twistPrompt: activeTwist,
             sessionSeed: location.sessionSeed,
             includeAudio: true,
-            coachLang,
+            coachLang: effectiveNativeLang,
+            nativeLang: effectiveNativeLang,
+            targetLang: effectiveTargetLang,
+            customTopic: location.customTopic || '',
+            liveContext: location.liveContext || '',
             documentContext: docContext,
           })
         );
@@ -400,11 +505,14 @@ export default function ConversationScene({
       activeGoal,
       activeTwist,
       applyTurnResponse,
-      coachLang,
       docContext,
+      effectiveNativeLang,
+      effectiveTargetLang,
       helpLevel,
       isThinking,
+      location.customTopic,
       location.id,
+      location.liveContext,
       location.sessionSeed,
       messages,
       mustRepeatSolo,
@@ -418,7 +526,11 @@ export default function ConversationScene({
     rtClientRef.current?.cancel();
     streamPlayerRef.current = null;
     setIsSpeakingNpc(false);
+    if (mustRepeatSolo) {
+      setTutorPopup(null);
+    }
     unlockVoiceAudio();
+    playMicChime('start');
     recordStartRef.current = performance.now();
     speechTranscriptRef.current = '';
     wsPartialRef.current = '';
@@ -428,7 +540,7 @@ export default function ConversationScene({
     if (SpeechRec) {
       try {
         const rec = new SpeechRec();
-        rec.lang = 'en-IN';
+        rec.lang = npcReplyLang;
         rec.interimResults = true;
         rec.continuous = true;
         rec.onresult = (event) => {
@@ -554,6 +666,7 @@ export default function ConversationScene({
   const stopRecording = useCallback(() => {
     if (!isRecording) return;
     setIsRecording(false);
+    playMicChime('stop');
     vadCleanupRef.current?.();
     vadCleanupRef.current = null;
     try {
@@ -581,11 +694,16 @@ export default function ConversationScene({
         fallbackTranscript: fallback,
         hesitationMs,
         step,
+        turnCount: messages.filter((m) => m.role === 'user').length + 1,
         helpLevel,
         mustRepeatSolo,
         twistPrompt: activeTwist,
         sessionSeed: location.sessionSeed,
-        coachLang,
+        coachLang: effectiveNativeLang,
+        nativeLang: effectiveNativeLang,
+        targetLang: effectiveTargetLang,
+        customTopic: location.customTopic || '',
+        liveContext: location.liveContext || '',
         documentContext: docContext,
       });
       if (sent) {
@@ -605,11 +723,14 @@ export default function ConversationScene({
   }, [
     activeGoal,
     activeTwist,
-    coachLang,
     docContext,
+    effectiveNativeLang,
+    effectiveTargetLang,
     helpLevel,
     isRecording,
+    location.customTopic,
     location.id,
+    location.liveContext,
     location.sessionSeed,
     messages,
     mustRepeatSolo,
@@ -621,16 +742,27 @@ export default function ConversationScene({
   useEffect(() => () => vadCleanupRef.current?.(), []);
 
   useEffect(() => {
+    const isInteractiveElement = (target) => {
+      if (!target) return false;
+      const tag = target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return true;
+      if (target.isContentEditable) return true;
+      if (target.closest?.('[role="dialog"]')) return true;
+      return false;
+    };
     const onKeyDown = (e) => {
       if (e.code === 'Space' && !e.repeat) {
+        if (isInteractiveElement(e.target) || isInteractiveElement(document.activeElement)) return;
         e.preventDefault();
         startRecording();
       }
     };
     const onKeyUp = (e) => {
       if (e.code === 'Space') {
-        e.preventDefault();
-        stopRecording();
+        if (isRecording) {
+          e.preventDefault();
+          stopRecording();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -639,7 +771,13 @@ export default function ConversationScene({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [startRecording, stopRecording]);
+  }, [isRecording, startRecording, stopRecording]);
+
+  const handleFinishSession = () => {
+    if (isThinking || completed) return;
+    unlockVoiceAudio();
+    submitTurn('', 0, 0, true);
+  };
 
   const handleNeedHintOrCoach = () => {
     if (isThinking || completed) return;
@@ -691,9 +829,16 @@ export default function ConversationScene({
       setHelpLevel(0);
       setHintText('');
       setTutorPopup(null);
-      setMessages([{ role: 'npc', text: data.openingQuestion, isSurprise: false }]);
+      setMessages([{
+        role: 'npc',
+        text: data.openingQuestion,
+        isSurprise: false,
+        speakerName: activeSpeaker.name,
+        speakerGender: activeSpeaker.gender,
+        speakerRole: activeSpeaker.role,
+      }]);
       setStatusNote(`Feynman Teach Mode (${data.topicTitle}) — explain out loud!`);
-      speakLine(data.openingQuestion, 'npc', 'en-IN');
+      speakLine(data.openingQuestion, 'npc', npcReplyLang);
     } catch {
       setStatusNote('Document upload failed — check connection and retry.');
     } finally {
@@ -701,7 +846,7 @@ export default function ConversationScene({
     }
   };
 
-  const supportsDocUpload = ['office', 'public_speaking', 'debate', 'networking'].includes(
+  const supportsDocUpload = ['office', 'public_speaking', 'debate', 'learn_skill', 'networking'].includes(
     location.id
   );
 
@@ -725,9 +870,11 @@ export default function ConversationScene({
           ? Trees
           : location.id === 'debate'
             ? MessageSquare
-            : location.id === 'networking'
-              ? Users
-              : Mic;
+            : location.id === 'learn_skill'
+              ? BrainCircuit
+              : location.id === 'networking'
+                ? Users
+                : Mic;
 
   return (
     <div className="scene-overlay">
@@ -743,26 +890,67 @@ export default function ConversationScene({
               <Icon size={14} />
               {docTopic ? `${location.title} · ${docTopic}` : location.title}
             </span>
-            <span className="scene-step-counter">
-              {completed ? 'Completed' : step === 0 ? 'Step 1 of 2' : 'Twist · Step 2 of 2'}
+            <span className="scene-timer-pill" title="Live session timer">
+              <Clock size={12} />
+              <span>{formatTimer(elapsedSec)}</span>
+              <span className="scene-turn-tag">
+                {completed ? 'Completed' : `Turn ${turnCount}`}
+              </span>
             </span>
           </div>
 
-          <div className="reward-chip">
-            {completed ? <CheckCircle2 size={14} /> : <Sparkles size={14} />}
-            <span>{completed ? 'Done (+1 pt)' : '+1 pt'}</span>
+          <div className="scene-header__right">
+            {!completed && turnCount >= 1 && (
+              <button
+                type="button"
+                className="finish-session-btn"
+                onClick={handleFinishSession}
+                disabled={isThinking}
+                title="Wrap up session and get Report Card"
+              >
+                <Flag size={13} />
+                <span>Finish &amp; Grade</span>
+              </button>
+            )}
+            <div className="reward-chip">
+              {completed ? <CheckCircle2 size={14} /> : <Sparkles size={14} />}
+              <span>{completed ? 'Done (+1 pt)' : '+1 pt'}</span>
+            </div>
           </div>
         </header>
 
         <div className="mission-strip">
-          <span className="mission-strip__label">Mission</span>
-          <p>{activeGoal}</p>
+          <span className="mission-strip__label">
+            {location.customTopic ? 'Topic' : 'Mission'}
+          </span>
+          <p>{location.customTopic ? `${location.customTopic} — ${activeGoal}` : activeGoal}</p>
+          {location.liveBullets?.length > 0 && (
+            <button
+              type="button"
+              className="live-facts-btn"
+              onClick={() => setShowBullets((prev) => !prev)}
+            >
+              <Newspaper size={13} />
+              <span>{showBullets ? 'Hide Live Facts' : `Live Facts (${location.liveBullets.length})`}</span>
+            </button>
+          )}
         </div>
+
+        {showBullets && location.liveBullets?.length > 0 && (
+          <div className="live-facts-drawer">
+            <ul>
+              {location.liveBullets.map((b, i) => (
+                <li key={i}>{b}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="scene-body">
           <div className="scene-diorama-pane">
             <SceneStageVisual
               location={location}
+              speakerMeta={activeSpeaker}
               isSpeakingNpc={isSpeakingNpc}
               isListeningUser={isRecording}
             />
@@ -775,7 +963,7 @@ export default function ConversationScene({
                     }`}
                   />
                   <span>
-                    <b>{location.npcName}</b> ·{' '}
+                    <b>{activeSpeaker.name}</b> ·{' '}
                     {isThinking
                       ? 'Thinking...'
                       : isSpeakingNpc
@@ -785,9 +973,33 @@ export default function ConversationScene({
                           : 'Listening'}
                   </span>
                 </div>
+
+                {/* Live Consequence Meter backed by sarvam-prism */}
+                <div className={`composure-meter is-${stanceMeta.tone}`} title="Live Sarvam Prism Fluency & Consistency Meter">
+                  <span className="composure-meter__label">{stanceMeta.label}</span>
+                  <div className="composure-meter__track">
+                    <div
+                      className="composure-meter__fill"
+                      style={{ width: `${Math.max(12, Math.min(100, composure))}%` }}
+                    />
+                  </div>
+                  <span className="composure-meter__val">{composure}%</span>
+                </div>
               </div>
+
               {!completed && (
                 <div className="diorama-overlay-actions">
+                  {hasAuditoriumAmbience && (
+                    <button
+                      type="button"
+                      className={`audio-first-btn ${ambienceOn ? 'is-active' : ''}`}
+                      onClick={toggleAmbience}
+                      title="Toggle auditorium & subtle crowd soundscape"
+                    >
+                      {ambienceOn ? <Radio size={13} /> : <VolumeX size={13} />}
+                      <span>{ambienceOn ? 'Ambience: ON' : 'Stage Audio'}</span>
+                    </button>
+                  )}
                   {supportsDocUpload && (
                     <>
                       <input
@@ -842,10 +1054,10 @@ export default function ConversationScene({
                     >
                       <div className="chat-bubble__meta">
                         <span>
-                          {m.role === 'npc' ? location.npcName : 'You'}
+                          {m.role === 'npc' ? m.speakerName || activeSpeaker.name : 'You'}
                           {m.isSurprise && (
                             <em className="surprise-tag">
-                              <Zap size={11} /> Surprise!
+                              <Zap size={11} /> Twist!
                             </em>
                           )}
                         </span>
@@ -853,7 +1065,12 @@ export default function ConversationScene({
                           <button
                             type="button"
                             className="mini-audio-btn"
-                            onClick={() => speakLine(m.text, 'npc', 'en-IN')}
+                            onClick={() =>
+                              speakLine(m.text, 'npc', npcReplyLang, {
+                                gender: m.speakerGender,
+                                role: m.speakerRole,
+                              })
+                            }
                             title="Replay voice"
                           >
                             <Volume2 size={13} />
@@ -907,7 +1124,7 @@ export default function ConversationScene({
                         <button
                           type="button"
                           className="mini-audio-btn"
-                          onClick={() => speakLine(tutorPopup.tutorHindi, 'tutor', coachLang)}
+                          onClick={() => speakLine(tutorPopup.tutorHindi, 'tutor', effectiveNativeLang)}
                           title={`Replay ${coachSpec.name} voice`}
                         >
                           <Volume2 size={14} />
@@ -930,7 +1147,7 @@ export default function ConversationScene({
                       <button
                         type="button"
                         className="hear-btn"
-                        onClick={() => speakLine(tutorPopup.suggestedEnglish, 'npc', 'en-IN')}
+                        onClick={() => speakLine(tutorPopup.suggestedEnglish, 'npc', effectiveTargetLang)}
                       >
                         <Volume2 size={14} />
                         <span>Listen</span>
@@ -1131,7 +1348,7 @@ export default function ConversationScene({
                 )}
 
                 <button type="button" className="primary-cta" onClick={onBack}>
-                  Back to Map (+1 pt)
+                  Back to Hub (+1 pt)
                 </button>
                 <p className="report-powered-foot">
                   Powered by Sarvam AI · Saaras · Prism · 105B · Bulbul

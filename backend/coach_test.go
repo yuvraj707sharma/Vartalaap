@@ -70,3 +70,73 @@ func TestLocalFallbackDirectCoachAndTenSpeakers(t *testing.T) {
 		t.Fatalf("networking voice = %+v, want playful youthful ritu_en_reels", vp)
 	}
 }
+
+func TestVartalaap2MultiTurnAndGrounding(t *testing.T) {
+	// 1. Valid one-word replies in target language must NOT trigger false rescue
+	validSingleWords := []string{"Yes", "Sure.", "UPI", "Espresso", "Agreed!"}
+	for _, word := range validSingleWords {
+		if isStuckOrHinglish(word, 0) {
+			t.Fatalf("expected valid 1-word reply %q NOT to trigger rescue", word)
+		}
+	}
+	if !isStuckOrHinglish("umm", 0) {
+		t.Fatalf("expected filler word \"umm\" to trigger rescue")
+	}
+
+	// 2. Learning Hindi as targetLang should allow Devanagari target replies without false rescue
+	if isStuckForLanguage("नमस्ते, मुझे एक कप चाय चाहिए।", 0, coachLanguages["en-IN"], coachLanguages["hi-IN"], "cafe") {
+		t.Fatalf("expected Hindi target speech not to trigger stuck state when practicing hi-IN")
+	}
+
+	// 3. Multi-turn conversation continues cleanly past Step 1 unless finishSession is true
+	step1 := localFallbackTurn(TurnRequest{
+		SceneID:    "debate",
+		UserText:   "I strongly believe open source wins in the long run.",
+		Step:       0,
+		TurnCount:  1,
+		NativeLang: "hi-IN",
+		TargetLang: "en-IN",
+	})
+	if step1.Completed {
+		t.Fatalf("expected Step 0 debate turn not to end session prematurely")
+	}
+	step2 := localFallbackTurn(TurnRequest{
+		SceneID:    "debate",
+		UserText:   "Community audits spot vulnerabilities faster.",
+		Step:       1,
+		TurnCount:  2,
+		NativeLang: "hi-IN",
+		TargetLang: "en-IN",
+	})
+	if step2.Completed {
+		t.Fatalf("expected Step 1 debate turn to stay multi-turn instead of cutting off after 2 turns")
+	}
+
+	fin := localFallbackTurn(TurnRequest{
+		SceneID:       "debate",
+		UserText:      "Therefore transparency outweighs obscurity.",
+		Step:          3,
+		TurnCount:     4,
+		FinishSession: true,
+		NativeLang:    "hi-IN",
+		TargetLang:    "en-IN",
+	})
+	if !fin.Completed || fin.ReportCard == nil {
+		t.Fatalf("expected FinishSession=true to return completed ReportCard")
+	}
+
+	// 4. Multi-gender debate persona voices work across Indian target languages too
+	vpMale := pickPersonaVoice("opponent_1", "debate", "male", "ta-IN", "hi-IN")
+	vpFemale := pickPersonaVoice("opponent_2", "debate", "female", "ta-IN", "hi-IN")
+	if vpMale.Speaker != "aravind_ta_ads" || vpFemale.Speaker != "nila_ta_customer" {
+		t.Fatalf("expected multi-gender Tamil speakers, got male=%s female=%s", vpMale.Speaker, vpFemale.Speaker)
+	}
+
+	// 5. Offline fallback topic brief works for all 3 topic modes
+	for _, mode := range []string{"debate", "public_speaking", "learn_skill"} {
+		opening, hook, goal := fallbackTopicBrief(mode, "UPI Digital Payments", coachLanguages["hi-IN"], coachLanguages["en-IN"])
+		if opening == "" || hook == "" || goal == "" {
+			t.Fatalf("incomplete topic brief for mode %s: opening=%q hook=%q goal=%q", mode, opening, hook, goal)
+		}
+	}
+}

@@ -8,8 +8,8 @@ let playSeq = 0;
 const audioCache = new Map();
 const MAX_CACHE_ENTRIES = 24;
 
-function cacheKey({ text, role, languageCode, sceneId }) {
-  return `${role || 'npc'}|${sceneId || ''}|${languageCode || ''}|${text}`;
+function cacheKey({ text, role, languageCode, sceneId, speakerGender, targetLang, nativeLang }) {
+  return `${role || 'npc'}|${sceneId || ''}|${speakerGender || ''}|${targetLang || ''}|${nativeLang || ''}|${languageCode || ''}|${text}`;
 }
 
 function saveToCache(key, entry) {
@@ -73,9 +73,19 @@ function base64ToBlobUrl(base64, mimeType = 'audio/mpeg') {
   return URL.createObjectURL(blob);
 }
 
-export async function prefetchVoice({ text, role = 'npc', languageCode = 'en-IN', sceneId }) {
+export async function prefetchVoice({
+  text,
+  role = 'npc',
+  languageCode,
+  sceneId,
+  nativeLang,
+  targetLang,
+  speakerGender,
+  speakerRole,
+}) {
   if (!text || !text.trim()) return;
-  const key = cacheKey({ text, role, languageCode, sceneId });
+  const resolvedLang = languageCode || (role === 'tutor' ? nativeLang || 'hi-IN' : targetLang || 'en-IN');
+  const key = cacheKey({ text, role, languageCode: resolvedLang, sceneId, speakerGender, targetLang, nativeLang });
   if (audioCache.has(key)) return;
 
   try {
@@ -85,9 +95,13 @@ export async function prefetchVoice({ text, role = 'npc', languageCode = 'en-IN'
       body: JSON.stringify({
         text,
         role,
-        languageCode,
+        languageCode: resolvedLang,
         sceneId,
-        coachLang: role === 'tutor' ? languageCode : undefined,
+        coachLang: nativeLang || (role === 'tutor' ? resolvedLang : undefined),
+        nativeLang,
+        targetLang,
+        speakerGender,
+        speakerRole,
       }),
     });
     const data = await res.json();
@@ -191,12 +205,17 @@ export async function playVoice({
   role = 'npc',
   languageCode,
   sceneId,
+  nativeLang,
+  targetLang,
+  speakerGender,
+  speakerRole,
   onStart,
   onEnd,
 }) {
   if (!text || !text.trim()) return { engine: 'none' };
 
-  const key = cacheKey({ text, role, languageCode, sceneId });
+  const resolvedLang = languageCode || (role === 'tutor' ? nativeLang || 'hi-IN' : targetLang || 'en-IN');
+  const key = cacheKey({ text, role, languageCode: resolvedLang, sceneId, speakerGender, targetLang, nativeLang });
   const cached = audioCache.get(key);
   if (cached) {
     return playAudioBase64({
@@ -206,7 +225,7 @@ export async function playVoice({
       model: cached.model,
       fallbackText: text,
       role,
-      languageCode,
+      languageCode: resolvedLang,
       onStart,
       onEnd,
     });
@@ -224,9 +243,13 @@ export async function playVoice({
       body: JSON.stringify({
         text,
         role,
-        languageCode,
+        languageCode: resolvedLang,
         sceneId,
-        coachLang: role === 'tutor' ? languageCode : undefined,
+        coachLang: nativeLang || (role === 'tutor' ? resolvedLang : undefined),
+        nativeLang,
+        targetLang,
+        speakerGender,
+        speakerRole,
       }),
     });
     const data = await res.json();

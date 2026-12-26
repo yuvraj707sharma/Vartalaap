@@ -62,12 +62,18 @@ type TurnRequest struct {
 	FallbackTranscript string    `json:"fallbackTranscript,omitempty"`
 	HesitationMs       int       `json:"hesitationMs"`
 	Step               int       `json:"step"`
+	TurnCount          int       `json:"turnCount,omitempty"`
+	FinishSession      bool      `json:"finishSession,omitempty"`
 	HelpLevel          int       `json:"helpLevel"`      // 0 = none, 1 = hint shown, 2 = full coach shown
 	MustRepeatSolo     bool      `json:"mustRepeatSolo"` // true when user must repeat without seeing coach text
 	TwistPrompt        string    `json:"twistPrompt"`    // randomized surprise for this session
 	SessionSeed        int64     `json:"sessionSeed"`
 	IncludeAudio       bool      `json:"includeAudio,omitempty"`
-	CoachLang          string    `json:"coachLang,omitempty"` // e.g. hi-IN, bn-IN, ta-IN, te-IN, mr-IN, gu-IN, kn-IN, ml-IN, pa-IN, od-IN
+	CoachLang          string    `json:"coachLang,omitempty"`  // backward-compat alias for NativeLang
+	NativeLang         string    `json:"nativeLang,omitempty"` // learner's mother tongue (coach voice & language)
+	TargetLang         string    `json:"targetLang,omitempty"` // language learner wants to practice speaking
+	CustomTopic        string    `json:"customTopic,omitempty"`
+	LiveContext        string    `json:"liveContext,omitempty"`
 	DocumentContext    string    `json:"documentContext,omitempty"`
 }
 
@@ -88,6 +94,9 @@ type TurnResponse struct {
 	Engine           string      `json:"engine"` // "sarvam" or "local"
 	ComposureScore   int         `json:"composureScore,omitempty"`
 	StanceSignal     string      `json:"stanceSignal,omitempty"`
+	SpeakerName      string      `json:"speakerName,omitempty"`
+	SpeakerGender    string      `json:"speakerGender,omitempty"`
+	SpeakerRole      string      `json:"speakerRole,omitempty"`
 	AudioBase64      string      `json:"audioBase64,omitempty"`
 	AudioFormat      string      `json:"audioFormat,omitempty"`
 	AudioMimeType    string      `json:"audioMimeType,omitempty"`
@@ -97,11 +106,15 @@ type TurnResponse struct {
 }
 
 type TTSRequest struct {
-	Text         string `json:"text"`
-	Role         string `json:"role"` // "npc" or "tutor"
-	LanguageCode string `json:"languageCode"`
-	SceneID      string `json:"sceneId,omitempty"`
-	CoachLang    string `json:"coachLang,omitempty"`
+	Text          string `json:"text"`
+	Role          string `json:"role"` // "npc" or "tutor"
+	LanguageCode  string `json:"languageCode"`
+	SceneID       string `json:"sceneId,omitempty"`
+	CoachLang     string `json:"coachLang,omitempty"`
+	NativeLang    string `json:"nativeLang,omitempty"`
+	TargetLang    string `json:"targetLang,omitempty"`
+	SpeakerGender string `json:"speakerGender,omitempty"`
+	SpeakerRole   string `json:"speakerRole,omitempty"`
 }
 
 type TranslateRequest struct {
@@ -112,31 +125,42 @@ type TranslateRequest struct {
 }
 
 type coachLanguageSpec struct {
-	Code    string
-	Name    string
-	TTSCode string
-	STTCode string
-	Speaker string
+	Code          string
+	Name          string
+	TTSCode       string
+	STTCode       string
+	Speaker       string
+	MaleSpeaker   string
+	FemaleSpeaker string
 }
 
 var coachLanguages = map[string]coachLanguageSpec{
-	"hi-IN": {Code: "hi-IN", Name: "Hindi", TTSCode: "hi-IN", STTCode: "hi-IN", Speaker: "ishita_enhi_companion"},
-	"bn-IN": {Code: "bn-IN", Name: "Bengali", TTSCode: "bn-IN", STTCode: "bn-IN", Speaker: "roopa_bn_conversational"},
-	"ta-IN": {Code: "ta-IN", Name: "Tamil", TTSCode: "ta-IN", STTCode: "ta-IN", Speaker: "nila_ta_customer"},
-	"te-IN": {Code: "te-IN", Name: "Telugu", TTSCode: "te-IN", STTCode: "te-IN", Speaker: "kavitha_te_conversation"},
-	"mr-IN": {Code: "mr-IN", Name: "Marathi", TTSCode: "mr-IN", STTCode: "mr-IN", Speaker: "ishita_mr_conversational"},
-	"gu-IN": {Code: "gu-IN", Name: "Gujarati", TTSCode: "gu-IN", STTCode: "gu-IN", Speaker: "pooja_gu_conversational"},
-	"kn-IN": {Code: "kn-IN", Name: "Kannada", TTSCode: "kn-IN", STTCode: "kn-IN", Speaker: "chaitra_kn_conversation"},
-	"ml-IN": {Code: "ml-IN", Name: "Malayalam", TTSCode: "ml-IN", STTCode: "ml-IN", Speaker: "anagha_ml_companion"},
-	"pa-IN": {Code: "pa-IN", Name: "Punjabi", TTSCode: "pa-IN", STTCode: "pa-IN", Speaker: "anand_pa_conversation"},
-	"od-IN": {Code: "od-IN", Name: "Odia", TTSCode: "od-IN", STTCode: "or-IN", Speaker: "rashmita_or_companion"},
+	"en-IN": {Code: "en-IN", Name: "English", TTSCode: "en-IN", STTCode: "en-IN", Speaker: "ishita_en_edtech", MaleSpeaker: "dev_en_conversational", FemaleSpeaker: "simran_en_sales"},
+	"hi-IN": {Code: "hi-IN", Name: "Hindi", TTSCode: "hi-IN", STTCode: "hi-IN", Speaker: "ishita_enhi_companion", MaleSpeaker: "shubh_hi_customer", FemaleSpeaker: "aparna_hi_customer"},
+	"bn-IN": {Code: "bn-IN", Name: "Bengali", TTSCode: "bn-IN", STTCode: "bn-IN", Speaker: "roopa_bn_conversational", MaleSpeaker: "arnab_bn_conversation", FemaleSpeaker: "roopa_bn_conversational"},
+	"ta-IN": {Code: "ta-IN", Name: "Tamil", TTSCode: "ta-IN", STTCode: "ta-IN", Speaker: "nila_ta_customer", MaleSpeaker: "aravind_ta_ads", FemaleSpeaker: "nila_ta_customer"},
+	"te-IN": {Code: "te-IN", Name: "Telugu", TTSCode: "te-IN", STTCode: "te-IN", Speaker: "kavitha_te_conversation", MaleSpeaker: "tarun_te_narration", FemaleSpeaker: "kavitha_te_conversation"},
+	"mr-IN": {Code: "mr-IN", Name: "Marathi", TTSCode: "mr-IN", STTCode: "mr-IN", Speaker: "ishita_mr_conversational", MaleSpeaker: "nilesh_mr_conversation", FemaleSpeaker: "ishita_mr_conversational"},
+	"gu-IN": {Code: "gu-IN", Name: "Gujarati", TTSCode: "gu-IN", STTCode: "gu-IN", Speaker: "pooja_gu_conversational", MaleSpeaker: "bhavik_gu_conversation", FemaleSpeaker: "pooja_gu_conversational"},
+	"kn-IN": {Code: "kn-IN", Name: "Kannada", TTSCode: "kn-IN", STTCode: "kn-IN", Speaker: "chaitra_kn_conversation", MaleSpeaker: "chetan_kn_conversation", FemaleSpeaker: "chaitra_kn_conversation"},
+	"ml-IN": {Code: "ml-IN", Name: "Malayalam", TTSCode: "ml-IN", STTCode: "ml-IN", Speaker: "anagha_ml_companion", MaleSpeaker: "midhun_ml_companion", FemaleSpeaker: "anagha_ml_companion"},
+	"pa-IN": {Code: "pa-IN", Name: "Punjabi", TTSCode: "pa-IN", STTCode: "pa-IN", Speaker: "anand_pa_conversation", MaleSpeaker: "anand_pa_conversation", FemaleSpeaker: "harpreet_pa_narration"},
+	"od-IN": {Code: "od-IN", Name: "Odia", TTSCode: "od-IN", STTCode: "or-IN", Speaker: "rashmita_or_companion", MaleSpeaker: "debasish_or_narration", FemaleSpeaker: "rashmita_or_companion"},
 }
 
-func resolveCoachLanguage(code string) coachLanguageSpec {
-	if spec, ok := coachLanguages[strings.TrimSpace(code)]; ok {
+func resolveLanguage(code, defaultCode string) coachLanguageSpec {
+	c := strings.TrimSpace(code)
+	if spec, ok := coachLanguages[c]; ok {
+		return spec
+	}
+	if spec, ok := coachLanguages[defaultCode]; ok {
 		return spec
 	}
 	return coachLanguages["hi-IN"]
+}
+
+func resolveCoachLanguage(code string) coachLanguageSpec {
+	return resolveLanguage(code, "hi-IN")
 }
 
 var httpClient = buildHTTPClient()
@@ -382,8 +406,8 @@ type prismResult struct {
 	StanceSignal   string
 }
 
-func checkPrismFluency(key, sceneID, priorUserLine, userText string, hesitationMs int) prismResult {
-	stateStr := fmt.Sprintf("Scene: %s. HesitationMs: %d.", sceneID, hesitationMs)
+func checkPrismFluency(key, sceneID, nativeName, targetName, priorUserLine, userText string, hesitationMs int) prismResult {
+	stateStr := fmt.Sprintf("Scene: %s. LearnerTargetLanguage: %s. LearnerMotherTongue: %s. HesitationMs: %d.", sceneID, targetName, nativeName, hesitationMs)
 	if priorUserLine != "" {
 		stateStr += fmt.Sprintf(" PriorTurnUserSaid: %q.", priorUserLine)
 	}
@@ -395,16 +419,16 @@ func checkPrismFluency(key, sceneID, priorUserLine, userText string, hesitationM
 		"questions": map[string]any{
 			"needs_coach": map[string]any{
 				"type":         "noul",
-				"instructions": "Did the learner switch away from English (into Hindi, Hinglish, Punjabi, Tamil, Bengali, Telugu, Marathi, Gujarati, Kannada, Malayalam, Odia, or any Indian language), ask the coach what was said or how to reply, freeze/stutter, or fail to form a clear English reply?",
+				"instructions": fmt.Sprintf("Did the learner switch back into %s instead of practicing %s, ask the coach for help, freeze/stutter, or fail to give an intelligible %s reply? (Single-word direct answers in %s like Yes, Sure, UPI, Agreed, Coffee are VALID and fluent — only mark true if frozen or wrong language.)", nativeName, targetName, targetName, targetName),
 			},
 			"quality": map[string]any{
 				"type":         "choice",
-				"instructions": "Classify the spoken English attempt.",
+				"instructions": fmt.Sprintf("Classify the spoken %s attempt.", targetName),
 				"criteria": map[string]string{
-					"fluent":   "Clear natural English response appropriate for the scene",
-					"hinglish": "Switched to an Indian language, Hinglish, or asked coach for help",
-					"stutter":  "Frozen, very short fragment, or heavy hesitation",
-					"unclear":  "Non-English text, off-topic, or unintelligible attempt",
+					"fluent":   fmt.Sprintf("Clear natural %s response (even brief 1-2 words if appropriate)", targetName),
+					"hinglish": fmt.Sprintf("Switched to %s or asked coach for help", nativeName),
+					"stutter":  "Frozen, filler sound (uh/umm), or incomplete stutter",
+					"unclear":  "Wrong language, off-topic, or unintelligible attempt",
 				},
 			},
 			"held_stance": map[string]any{
@@ -418,7 +442,7 @@ func checkPrismFluency(key, sceneID, priorUserLine, userText string, hesitationM
 					"composed":       "Held ground calmly and replied clearly and consistently",
 					"contradicted":   "Contradicted their earlier statement or standard under pressure",
 					"caved_pressure": "Backed down or accepted an unfair framing/pivot too passively",
-					"needs_rescue":   "Froze, stalled, or switched away from English",
+					"needs_rescue":   "Froze, stalled, or switched away from the target language",
 				},
 			},
 		},
@@ -498,30 +522,80 @@ func defaultSceneGoal(sceneID string) string {
 	case "park":
 		return "Ask for directions to the nearest Metro Station"
 	case "public_speaking":
-		return "Pitch an idea clearly and handle a live audience question"
+		return "Deliver a memorable speech and handle live audience Q&A"
 	case "debate":
-		return "State your argument clearly and counter a sharp rebuttal"
+		return "Defend your stand and counter multi-speaker rebuttals"
+	case "learn_skill":
+		return "Understand a concept through playful Desi analogies and explain it back"
 	case "networking":
 		return "Introduce yourself naturally and keep a 2-way chat going"
 	default:
-		return "Order a cold coffee with less sugar"
+		return "Order what you want politely and adapt naturally"
 	}
 }
 
-func sceneBrief(sceneID, goal, twist string) string {
+func sceneBrief(sceneID, goal, twist, targetLangName, nativeLangName, customTopic, liveContext string) string {
+	topicClause := ""
+	if strings.TrimSpace(customTopic) != "" {
+		topicClause = fmt.Sprintf(" Active topic/skill: %q.", customTopic)
+	}
+	liveClause := ""
+	if strings.TrimSpace(liveContext) != "" {
+		liveClause = fmt.Sprintf(" Real-world live facts (Wikipedia/Google News) to weave in naturally:\n%s\n", liveContext)
+	}
+	langRule := fmt.Sprintf("ALWAYS speak as the character strictly in natural %s (using native script for %s).", targetLangName, targetLangName)
+
 	switch sceneID {
 	case "office":
-		return fmt.Sprintf("You are a friendly technical interviewer at an IT office in Jaipur. The learner's goal is %q. Keep dialogue fresh and conversational. On step 1, inject this surprise follow-up naturally: %q. Complete after the user answers step 1 cleanly.", goal, twist)
+		return fmt.Sprintf("You are Dev, a crisp technical interviewer at an IT office.%s %s Goal: %q. Keep the interview conversational over several turns. Naturally introduce a wrinkle/follow-up like %q once appropriate.%s", topicClause, langRule, goal, twist, liveClause)
 	case "park":
-		return fmt.Sprintf("You are a friendly local sitting on a bench at Jaipur City Park. The learner's goal is %q. Keep dialogue warm and natural. On step 1, inject this surprise wrinkle naturally: %q. Complete after the user responds to step 1 cleanly.", goal, twist)
+		return fmt.Sprintf("You are Sunny, a cheerful local sitting in Jaipur City Park.%s %s Goal: %q. Keep dialogue warm and natural across several turns, gently weaving in a real-world wrinkle like %q.%s", topicClause, langRule, goal, twist, liveClause)
 	case "public_speaking":
-		return fmt.Sprintf("You are an engaged audience member / host at a startup pitch & public speaking meetup. The learner's goal is %q. Ask the user to pitch their idea in 2-3 sentences, then on step 1 throw this unexpected audience question: %q. Complete after they handle the question.", goal, twist)
+		return fmt.Sprintf("You run an energetic live auditorium stage where the user is speaking on %q.%s%s Ask realistic audience Q&A questions grounded directly in what they just pitched and in the live facts. Challenge thoughtfully across multiple turns instead of ending quickly.", customTopic, liveClause, langRule)
 	case "debate":
-		return fmt.Sprintf("You are a polite debate partner on a stage discussing 'Will AI replace human teachers?'. The learner's goal is %q. Acknowledge their opening stance, then on step 1 give this sharp counter-argument: %q. Complete after they rebut cleanly.", goal, twist)
+		return fmt.Sprintf("You are moderating and debating inside a sharp multi-voice Debate Arena on %q.%s%s Challenge weak assumptions, test consistency across turns, and push the user politely in %s.", customTopic, liveClause, langRule, targetLangName)
+	case "learn_skill":
+		return fmt.Sprintf("You are Golu, a funny, super-friendly Indian kid-to-kid ELI5 buddy teaching %q.%s Always explain warmly in %s (writing %s words in native script, while keeping key %s technical terms clear). MUST use vivid everyday Desi analogies (Aloo ke Parathe, Chole Bhature, Chai Tapri, Gully Cricket, School Tiffin)! Keep replies punchy (2-3 spoken sentences) and ALWAYS end with a playful quick question so the learner explains back!", customTopic, liveClause, nativeLangName, nativeLangName, targetLangName)
 	case "networking":
-		return fmt.Sprintf("You are a senior product builder at a tech networking mixer. The learner's goal is %q. Chat naturally, ask what they are working on, and on step 1 add this conversational curveball: %q. Complete after they respond warmly.", goal, twist)
+		return fmt.Sprintf("You are Ritu, an upbeat young builder at a tech networking meetup.%s %s Chat naturally across several turns about %q.%s", topicClause, langRule, goal, liveClause)
 	default:
-		return fmt.Sprintf("You are a friendly barista at Chai & Cafe in Jaipur. The learner's goal is %q. Keep every session conversational and fresh. On step 1, inject this surprise twist naturally: %q. Complete after the user adapts and replies cleanly.", goal, twist)
+		return fmt.Sprintf("You are Simran, a cheerful barista at Chai & Café in Jaipur.%s %s Goal: %q. Respond directly to whatever the customer actually orders or asks, and keep natural café banter going before wrapping up.%s", topicClause, langRule, goal, liveClause)
+	}
+}
+
+func pickTurnPersona(sceneID string, turnCount int) (name, gender, role string) {
+	switch sceneID {
+	case "debate":
+		switch turnCount % 3 {
+		case 0:
+			return "Rohan · Sharp Challenger", "male", "opponent_1"
+		case 1:
+			return "Meera · Counter-Debater", "female", "opponent_2"
+		default:
+			return "Ananya · Moderator", "female", "moderator"
+		}
+	case "public_speaking":
+		switch turnCount % 3 {
+		case 1:
+			return "Arjun · Audience Q", "male", "audience_q"
+		case 2:
+			return "Priya · Audience Q", "female", "audience_q"
+		default:
+			return "Ishita · Stage Host", "female", "moderator"
+		}
+	case "learn_skill":
+		if turnCount%2 == 1 {
+			return "Chutki · Study Buddy", "female", "desi_tutor"
+		}
+		return "Golu · Kid Tutor", "male", "desi_tutor"
+	case "office":
+		return "Dev · Interviewer", "male", "npc"
+	case "park":
+		return "Sunny · Park Local", "male", "npc"
+	case "networking":
+		return "Ritu · Meetup Peer", "female", "npc"
+	default:
+		return "Simran · Barista", "female", "npc"
 	}
 }
 
@@ -575,8 +649,8 @@ var coachQuestionPhrases = []string{
 	"english me kaise", "hindi coach", "punjabi coach", "help me",
 }
 
-func wantsDirectCoach(text string) bool {
-	if containsNonLatinIndianScript(text) {
+func wantsDirectCoachForLanguage(text string, targetSpec coachLanguageSpec) bool {
+	if targetSpec.Code == "en-IN" && containsNonLatinIndianScript(text) {
 		return true
 	}
 	lower := strings.ToLower(strings.TrimSpace(text))
@@ -588,14 +662,41 @@ func wantsDirectCoach(text string) bool {
 	return false
 }
 
-func isStuckOrHinglish(text string, hesitationMs int) bool {
+func wantsDirectCoach(text string) bool {
+	return wantsDirectCoachForLanguage(text, coachLanguages["en-IN"])
+}
+
+var fillerSingleWords = map[string]bool{
+	"uh": true, "uhh": true, "umm": true, "ummm": true, "er": true, "hmm": true, "hmmm": true, "ah": true,
+}
+
+func isStuckForLanguage(text string, hesitationMs int, nativeSpec, targetSpec coachLanguageSpec, sceneID string) bool {
 	trimmed := strings.TrimSpace(text)
-	return trimmed == "" ||
-		len(strings.Fields(trimmed)) <= 1 ||
-		hesitationMs > 2500 ||
-		containsNonLatinIndianScript(trimmed) ||
-		wantsDirectCoach(trimmed) ||
-		containsWholeToken(trimmed, hinglishKeywords, hinglishPhrases)
+	if trimmed == "" || hesitationMs > 2500 {
+		return true
+	}
+	if wantsDirectCoachForLanguage(trimmed, targetSpec) {
+		return sceneID != "learn_skill" // In learn_skill, the Desi kid buddy speaks nativeLang natively
+	}
+	fields := strings.Fields(trimmed)
+	if len(fields) == 1 {
+		tok := strings.Trim(strings.ToLower(fields[0]), ".,!?\"'")
+		if fillerSingleWords[tok] || len(tok) == 0 {
+			return true
+		}
+		// Valid single-word target replies like "Yes", "Sure", "UPI", "Agreed", "Espresso" advance conversation cleanly!
+	}
+	if sceneID != "learn_skill" && containsNonLatinIndianScript(trimmed) && targetSpec.Code == "en-IN" {
+		return true
+	}
+	if sceneID != "learn_skill" && targetSpec.Code == "en-IN" && containsWholeToken(trimmed, hinglishKeywords, hinglishPhrases) {
+		return true
+	}
+	return false
+}
+
+func isStuckOrHinglish(text string, hesitationMs int) bool {
+	return isStuckForLanguage(text, hesitationMs, coachLanguages["hi-IN"], coachLanguages["en-IN"], "")
 }
 
 func extractJSONObject(raw string) string {
@@ -664,21 +765,23 @@ func sceneContextLabel(sceneID string) string {
 	}
 }
 
-func runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang coachLanguageSpec) (*TurnResponse, error) {
-	langInstruction := fmt.Sprintf("natural spoken %s written strictly in %s native script (for example, do not reply in Hindi if %s was requested)", coachLang.Name, coachLang.Name, coachLang.Name)
+func runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang, targetLang coachLanguageSpec) (*TurnResponse, error) {
+	langInstruction := fmt.Sprintf("natural spoken %s written strictly in %s native script (never reply in another script if %s was requested)", coachLang.Name, coachLang.Name, coachLang.Name)
 	if coachLang.Code == "hi-IN" {
-		langInstruction = "simple everyday Hinglish/English"
+		langInstruction = "warm natural Hindi using Devanagari script for Hindi words and Latin script for technical words"
+	} else if coachLang.Code == "en-IN" {
+		langInstruction = "clear friendly English"
 	}
-	stepGuidance := fmt.Sprintf("The learner's exact mission/task right now is: %q. Your hint MUST point them directly toward completing THIS exact task (never invent a different drink/topic).", goal)
+	stepGuidance := fmt.Sprintf("The learner's exact mission/task right now is: %q (Target language: %s). Your hint MUST point them directly toward replying in %s without giving away the full sentence.", goal, targetLang.Name, targetLang.Name)
 	if step > 0 {
-		stepGuidance = fmt.Sprintf("The learner's original task was %q, and the other person just asked/threw this twist: %q. Your hint MUST help them respond directly to THAT twist without repeating the full sentence.", goal, lastNpc)
+		stepGuidance = fmt.Sprintf("The learner's original task was %q, and the other person just asked/said: %q. Your hint MUST help them respond naturally in %s to THAT exact line.", goal, lastNpc, targetLang.Name)
 	}
-	sys := fmt.Sprintf(`You are an English speaking tutor helping an Indian learner practice %s.
-The other person just asked: %q.
+	sys := fmt.Sprintf(`You are a friendly speaking tutor helping a learner practice %s in %s.
+The other person just said: %q.
 %s
 The learner hesitated or asked for a quick clue: %q.
 Give ONE short, encouraging hint in %s telling the learner HOW to start their reply without giving away the full sentence.
-Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, lastNpc, stepGuidance, userPrompt, langInstruction)
+Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, targetLang.Name, lastNpc, stepGuidance, userPrompt, langInstruction)
 	fullMsgs := []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": userPrompt},
@@ -706,23 +809,25 @@ Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, lastNpc, stepGuidance, u
 	}, nil
 }
 
-func runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang coachLanguageSpec) (*TurnResponse, error) {
+func runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt string, step int, coachLang, targetLang coachLanguageSpec) (*TurnResponse, error) {
 	styleRule := fmt.Sprintf("Write tutorHindi STRICTLY in natural spoken %s using %s native script (NEVER Hindi unless %s is Hindi) so text-to-speech pronounces it natively! Warmly explain in 1-2 short sentences", coachLang.Name, coachLang.Name, coachLang.Name)
 	if coachLang.Code == "hi-IN" {
-		styleRule = `Write tutorHindi in warm natural conversational Hindi using Devanagari script for Hindi words and Latin script for English words (e.g. "सुनो, घबराओ मत! उन्होंने पूछा कि आप क्या order करना चाहेंगे। अब English में ऐसे बोलो:") so Hindi-English speech sounds completely natural.`
+		styleRule = `Write tutorHindi in warm natural conversational Hindi using Devanagari script for Hindi words and Latin script for English words (e.g. "सुनो, घबराओ मत! उन्होंने पूछा कि आप क्या order करना चाहेंगे। अब ऐसे बोलो:") so speech synthesis sounds natural.`
+	} else if coachLang.Code == "en-IN" {
+		styleRule = `Write tutorHindi in warm, encouraging spoken English ("Don't worry! They just asked... Try saying it like this:")`
 	}
-	taskRule := fmt.Sprintf("CRITICAL TASK RULE: The learner's EXACT required task is: %q. Your suggestedEnglish MUST accomplish THAT exact task verbatim (for example, if the task is 'Order a cold coffee with less sugar', order a cold coffee with less sugar — NEVER suggest cappuccino, tea, or a different item!).", goal)
+	taskRule := fmt.Sprintf("CRITICAL TASK RULE: The learner's EXACT required task is: %q. Your suggestedEnglish MUST be a natural reply in %s accomplishing THAT exact task.", goal, targetLang.Name)
 	if step > 0 {
-		taskRule = fmt.Sprintf("CRITICAL TWIST RULE: The learner's original task was %q, and the other person just replied with this curveball: %q. Your suggestedEnglish MUST respond directly and naturally to THAT exact curveball!", goal, lastNpc)
+		taskRule = fmt.Sprintf("CRITICAL FOLLOW-UP RULE: The learner's mission is %q, and the other person just said: %q. Your suggestedEnglish MUST reply directly and naturally in %s to THAT exact line!", goal, lastNpc, targetLang.Name)
 	}
-	sys := fmt.Sprintf(`You are a warm, friendly %s-speaking English Coach helping an Indian learner practice %s.
+	sys := fmt.Sprintf(`You are a warm, friendly %s-speaking Coach helping a learner practice %s in %s.
 The other person just asked: %q.
 %s
-The learner froze, asked what was said, or spoke in their own language: %q.
-COACH BEHAVIOR: If the learner asked what the other person said (e.g. "kya bola?" / "ਕੀ ਬੋਲਿਆ ਸੀ?" / "what did he say?") or asked how to answer, FIRST briefly translate/explain the other person's last sentence in %s, THEN show them what to say next.
-%s, give ONE natural English reply (suggestedEnglish) for them to say next, and 3 concise English-to-%s phrase meanings in %s.
+The learner froze, asked what was said, or switched back to %s: %q.
+COACH BEHAVIOR: If the learner asked what the other person said or asked how to respond, FIRST briefly translate/explain the other person's last line in %s, THEN give ONE natural reply (suggestedEnglish) in %s (%s script) for them to say next, plus 3 concise %s-to-%s phrase meanings.
+%s
 Return ONLY valid JSON:
-{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, coachLang.Name, ctxLabel, lastNpc, taskRule, userPrompt, coachLang.Name, styleRule, coachLang.Name, coachLang.Name)
+{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, coachLang.Name, ctxLabel, targetLang.Name, lastNpc, taskRule, coachLang.Name, userPrompt, coachLang.Name, targetLang.Name, targetLang.Name, targetLang.Name, coachLang.Name, styleRule)
 	fullMsgs := []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": userPrompt},
@@ -769,122 +874,141 @@ func defaultSceneTwist(sceneID string) string {
 	}
 }
 
-func runSarvamNPCTurn(key string, reqData TurnRequest, brief, twist, userPrompt string, msgs []map[string]string, coachLang coachLanguageSpec) (*TurnResponse, error) {
-	if reqData.Step == 0 {
+func runSarvamNPCTurn(key string, reqData TurnRequest, brief, twist, userPrompt string, msgs []map[string]string, nativeLang, targetLang coachLanguageSpec) (*TurnResponse, error) {
+	personaName, personaGender, personaRole := pickTurnPersona(reqData.SceneID, reqData.TurnCount)
+	replyLangName := targetLang.Name
+	if reqData.SceneID == "learn_skill" {
+		replyLangName = nativeLang.Name
+	}
+
+	// Explicit session finish OR deep natural conclusion (>= 6 user turns)
+	if reqData.FinishSession {
 		sys := fmt.Sprintf(`%s
-Variation seed: %d. The learner just spoke in English: %q.
-CRITICAL CONVERSATION RULES:
-1. Respond DIRECTLY and naturally to what the learner ACTUALLY just said/ordered/asked (for example, if they ordered hot chocolate and chips, respond accurately about hot chocolate and chips — never invent an unrelated item!).
-2. Keep it to 1-2 short spoken sentences and naturally weave in a realistic curveball/follow-up inspired by: %q.
-Return ONLY valid JSON: {"npcReply": "..."}`, brief, reqData.SessionSeed, userPrompt, twist)
-		fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
-		fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
-
-		rawContent, err := callSarvamChat(key, fullMsgs, 200)
-		if err != nil {
-			return nil, err
-		}
-		var parsed struct {
-			NpcReply string `json:"npcReply"`
-		}
-		if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || strings.TrimSpace(parsed.NpcReply) == "" {
-			if strings.TrimSpace(rawContent) == "" {
-				return nil, fmt.Errorf("empty npc reply")
-			}
-			parsed.NpcReply = strings.TrimSpace(rawContent)
-		}
-		return &TurnResponse{
-			Mode:           "npc",
-			NpcReply:       parsed.NpcReply,
-			IsSurprise:     true,
-			NextHelpLevel:  0,
-			MustRepeatSolo: false,
-			NextStep:       1,
-			Engine:         "sarvam",
-		}, nil
-	}
-
-	mustWrapUp := reqData.Step >= 2
-	wrapGuidance := `If the learner cleanly answered your question/curveball and the conversation has reached a natural conclusion, set "shouldComplete": true and generate "reportCard". If you are asking another follow-up question that still needs their reply (like "Would you like two cups of hot chocolate instead?"), set "shouldComplete": false and omit "reportCard".`
-	if mustWrapUp {
-		wrapGuidance = `This is the closing turn: set "shouldComplete": true, wrap up warmly in 1-2 sentences, and include the full "reportCard".`
-	}
-
-	sys := fmt.Sprintf(`%s
-Respond directly and accurately to the learner's latest reply: %q.
-%s
-Return ONLY valid JSON matching:
+The learner chose to finish the session cleanly and review their Report Card.
+Write a warm 1-2 sentence closing line in %s acknowledging what you just discussed, AND generate a personalized Report Card grounded strictly in the conversation history above.
+Return ONLY valid JSON:
 {
   "npcReply": "...",
   "shouldComplete": true,
   "reportCard": {
     "clarityScore": 8,
     "confidenceScore": 9,
-    "strength": "one concise strength grounded in what the learner actually said",
+    "strength": "specific strength from what the learner actually said",
     "improvementTip": "one concise practical tip",
-    "beforeLine": "short quote of what the learner actually said",
-    "afterLine": "a sharper, confident English version of that same reply",
-    "consistencyVerdict": "1-sentence check on how calmly and consistently they handled the twist",
-    "difficultSentences": [{"english": "...", "hindi": "natural translation in %s"}],
-    "realLifeTask": "one small real-world challenge today"
+    "beforeLine": "short quote from the learner in this session",
+    "afterLine": "a sharper, natural %s upgrade of that line",
+    "consistencyVerdict": "1-sentence assessment of consistency, flow, and pushback resistance",
+    "difficultSentences": [{"english": "key phrase in %s", "hindi": "natural meaning in %s"}],
+    "realLifeTask": "one concrete real-world challenge today"
   }
-}`, brief, userPrompt, wrapGuidance, coachLang.Name)
-	fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
-	fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
-
-	rawContent, err := callSarvamChat(key, fullMsgs, 720)
-	if err != nil {
-		return nil, err
-	}
-	var parsed struct {
-		NpcReply       string      `json:"npcReply"`
-		ShouldComplete *bool       `json:"shouldComplete"`
-		ReportCard     *ReportCard `json:"reportCard"`
-	}
-	if uErr := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); uErr != nil || strings.TrimSpace(parsed.NpcReply) == "" {
-		// Never throw away a valid plain-text Sarvam NPC reply!
-		cleanPlain := strings.TrimSpace(rawContent)
-		if cleanPlain == "" || strings.HasPrefix(cleanPlain, "{") {
-			return nil, fmt.Errorf("invalid completion json: %s", rawContent)
+}`, brief, replyLangName, replyLangName, targetLang.Name, nativeLang.Name)
+		fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
+		if strings.TrimSpace(reqData.UserText) != "" {
+			fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
+		} else {
+			fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": "Please wrap up our conversation and give me my Report Card."})
 		}
-		fb := localFallbackTurn(reqData)
-		if !mustWrapUp {
-			return &TurnResponse{
-				Mode:          "npc",
-				NpcReply:      cleanPlain,
-				NextHelpLevel: 0,
-				NextStep:      reqData.Step + 1,
-				Completed:     false,
-				Engine:        "sarvam",
-			}, nil
+
+		rawContent, err := callSarvamChat(key, fullMsgs, 740)
+		if err != nil {
+			return nil, err
+		}
+		var parsed struct {
+			NpcReply   string      `json:"npcReply"`
+			ReportCard *ReportCard `json:"reportCard"`
+		}
+		_ = json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed)
+		if strings.TrimSpace(parsed.NpcReply) == "" {
+			parsed.NpcReply = "Great session today! Here is your personal Report Card."
+		}
+		if parsed.ReportCard == nil {
+			fb := localFallbackTurn(reqData)
+			parsed.ReportCard = fb.ReportCard
 		}
 		return &TurnResponse{
 			Mode:          "npc",
-			NpcReply:      cleanPlain,
+			NpcReply:      parsed.NpcReply,
 			NextHelpLevel: 0,
 			NextStep:      reqData.Step + 1,
 			Completed:     true,
-			ReportCard:    fb.ReportCard,
+			ReportCard:    parsed.ReportCard,
+			SpeakerName:   personaName,
+			SpeakerGender: personaGender,
+			SpeakerRole:   personaRole,
 			Engine:        "sarvam",
 		}, nil
 	}
 
-	complete := mustWrapUp || (parsed.ShouldComplete != nil && *parsed.ShouldComplete && parsed.ReportCard != nil)
-	if !complete && parsed.ReportCard != nil && parsed.ShouldComplete == nil {
-		complete = true
+	// Ongoing open-ended multi-turn exchange (5-10 min capable; surprise introduced smoothly around turn 1-2)
+	phaseHint := "Keep this live multi-turn conversation flowing naturally! React directly to what the learner just said/asked in 1-2 short spoken sentences and keep the dialogue engaging."
+	isSurprise := false
+	if reqData.SceneID == "debate" {
+		phaseHint = fmt.Sprintf("You are %s (%s). Directly rebut or build on the learner's latest point in 1-2 sharp sentences and throw a probing follow-up question so the debate stays alive!", personaName, personaRole)
+		isSurprise = reqData.Step == 1
+	} else if reqData.SceneID == "public_speaking" {
+		phaseHint = fmt.Sprintf("You are %s (%s). React briefly to what the speaker just explained and ask ONE pointed, realistic audience question grounded in their pitch and the live context!", personaName, personaRole)
+		isSurprise = reqData.Step == 1
+	} else if reqData.SceneID == "learn_skill" {
+		phaseHint = fmt.Sprintf("You are %s, teaching %q in %s using a vivid Indian kid-friendly analogy (Aloo Paratha, Chole Bhature, Chai Tapri, Gully Cricket, or School Tiffin). React to what the learner said, explain the next bite-sized piece cleanly in 2-3 sentences, and end with 1 quick fun check question!", personaName, reqData.CustomTopic, nativeLang.Name)
+	} else if reqData.Step == 1 {
+		phaseHint = fmt.Sprintf("React directly to what the learner just said in 1 sentence, and naturally weave in a realistic situation twist/wrinkle inspired by: %q. Leave room for their reply!", twist)
+		isSurprise = true
 	}
-	if complete && parsed.ReportCard == nil {
-		fb := localFallbackTurn(reqData)
-		parsed.ReportCard = fb.ReportCard
+
+	allowNaturalFinish := reqData.Step >= 6
+	finishInstruction := `Keep "shouldComplete": false so the conversation keeps flowing naturally (do NOT end early unless the session has already run 6+ turns and truly concluded).`
+	if allowNaturalFinish {
+		finishInstruction = `The session has run several turns. Set "shouldComplete": true ONLY if the conversation genuinely feels finished, otherwise set "shouldComplete": false to keep talking.`
 	}
+
+	sys := fmt.Sprintf(`%s
+Variation seed: %d | Turn %d. The learner just said: %q.
+%s
+%s
+Speak strictly in %s (never switch away unless the persona rule specifies %s).
+Return ONLY valid JSON: {"npcReply": "...", "shouldComplete": false}`, brief, reqData.SessionSeed, reqData.TurnCount, userPrompt, phaseHint, finishInstruction, replyLangName, nativeLang.Name)
+
+	fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
+	fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
+
+	rawContent, err := callSarvamChat(key, fullMsgs, 240)
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		NpcReply       string `json:"npcReply"`
+		ShouldComplete bool   `json:"shouldComplete"`
+	}
+	if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || strings.TrimSpace(parsed.NpcReply) == "" {
+		cleanPlain := strings.TrimSpace(rawContent)
+		if cleanPlain == "" || strings.HasPrefix(cleanPlain, "{") {
+			return nil, fmt.Errorf("empty npc reply")
+		}
+		parsed.NpcReply = cleanPlain
+	}
+
+	if allowNaturalFinish && parsed.ShouldComplete {
+		// Upgrade cleanly into final report card
+		finReq := reqData
+		finReq.FinishSession = true
+		if finRes, finErr := runSarvamNPCTurn(key, finReq, brief, twist, userPrompt, msgs, nativeLang, targetLang); finErr == nil {
+			finRes.NpcReply = parsed.NpcReply
+			return finRes, nil
+		}
+	}
+
 	return &TurnResponse{
-		Mode:          "npc",
-		NpcReply:      parsed.NpcReply,
-		NextHelpLevel: 0,
-		NextStep:      reqData.Step + 1,
-		Completed:     complete,
-		ReportCard:    parsed.ReportCard,
-		Engine:        "sarvam",
+		Mode:           "npc",
+		NpcReply:       parsed.NpcReply,
+		IsSurprise:     isSurprise,
+		NextHelpLevel:  0,
+		MustRepeatSolo: false,
+		NextStep:       reqData.Step + 1,
+		Completed:      false,
+		SpeakerName:    personaName,
+		SpeakerGender:  personaGender,
+		SpeakerRole:    personaRole,
+		Engine:         "sarvam",
 	}, nil
 }
 
@@ -897,7 +1021,14 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 	if goal == "" {
 		goal = defaultSceneGoal(reqData.SceneID)
 	}
-	brief := sceneBrief(reqData.SceneID, goal, twist)
+	nativeCode := strings.TrimSpace(reqData.NativeLang)
+	if nativeCode == "" {
+		nativeCode = reqData.CoachLang
+	}
+	nativeLang := resolveLanguage(nativeCode, "hi-IN")
+	targetLang := resolveLanguage(reqData.TargetLang, "en-IN")
+
+	brief := sceneBrief(reqData.SceneID, goal, twist, targetLang.Name, nativeLang.Name, reqData.CustomTopic, reqData.LiveContext)
 	if docCtx := strings.TrimSpace(reqData.DocumentContext); docCtx != "" {
 		if len(docCtx) > 1600 {
 			docCtx = docCtx[:1600]
@@ -927,22 +1058,25 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 	}
 	userPrompt := strings.TrimSpace(reqData.UserText)
 	if userPrompt == "" {
-		userPrompt = "[Learner hesitated or clicked Help]"
+		userPrompt = "[Learner clicked Finish or Help]"
 	}
 
-	coachLang := resolveCoachLanguage(reqData.CoachLang)
+	// Explicit manual Finish & Grade click -> skip stuck/Prism gating and produce holistic Report Card
+	if reqData.FinishSession {
+		return runSarvamNPCTurn(key, reqData, brief, twist, userPrompt, msgs, nativeLang, targetLang)
+	}
 
-	// Fast path: if obvious hesitation, Indian language speech, or coach question, skip redundant Prism round-trip and immediately run coaching.
-	if isStuckOrHinglish(reqData.UserText, reqData.HesitationMs) {
+	// Fast path: obvious hesitation, native-script switch, or coach question -> run coaching immediately
+	if isStuckForLanguage(reqData.UserText, reqData.HesitationMs, nativeLang, targetLang, reqData.SceneID) {
 		var res *TurnResponse
 		var err error
-		if reqData.HelpLevel == 0 && !wantsDirectCoach(reqData.UserText) {
-			res, err = runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
+		if reqData.HelpLevel == 0 && !wantsDirectCoachForLanguage(reqData.UserText, targetLang) {
+			res, err = runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
 		} else {
-			res, err = runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
+			res, err = runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
 		}
 		if res != nil {
-			res.ComposureScore = 40
+			res.ComposureScore = 42
 			res.StanceSignal = "needs_rescue"
 		}
 		return res, err
@@ -955,24 +1089,34 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 		npcRes *TurnResponse
 		npcErr error
 	)
+	if reqData.SceneID == "learn_skill" {
+		// Inside Learn Any New Skill (Desi ELI5 Buddy), allow natural mix of native & target languages cleanly!
+		npcRes, npcErr = runSarvamNPCTurn(key, reqData, brief, twist, userPrompt, msgs, nativeLang, targetLang)
+		if npcRes != nil {
+			npcRes.ComposureScore = 85
+			npcRes.StanceSignal = "composed"
+		}
+		return npcRes, npcErr
+	}
+
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		prism = checkPrismFluency(key, reqData.SceneID, priorUser, reqData.UserText, reqData.HesitationMs)
+		prism = checkPrismFluency(key, reqData.SceneID, nativeLang.Name, targetLang.Name, priorUser, reqData.UserText, reqData.HesitationMs)
 	}()
 	go func() {
 		defer wg.Done()
-		npcRes, npcErr = runSarvamNPCTurn(key, reqData, brief, twist, userPrompt, msgs, coachLang)
+		npcRes, npcErr = runSarvamNPCTurn(key, reqData, brief, twist, userPrompt, msgs, nativeLang, targetLang)
 	}()
 	wg.Wait()
 
 	if prism.NeedsCoach {
 		var res *TurnResponse
 		var err error
-		if reqData.HelpLevel == 0 && !wantsDirectCoach(reqData.UserText) {
-			res, err = runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
+		if reqData.HelpLevel == 0 && !wantsDirectCoachForLanguage(reqData.UserText, targetLang) {
+			res, err = runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
 		} else {
-			res, err = runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, coachLang)
+			res, err = runSarvamTutor(key, ctxLabel, goal, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
 		}
 		if res != nil {
 			res.ComposureScore = prism.ComposureScore
@@ -1163,12 +1307,16 @@ func localSceneTutorTemplate(sceneID string, step int) TurnResponse {
 
 func localFallbackTurn(reqData TurnRequest) TurnResponse {
 	text := strings.TrimSpace(reqData.UserText)
-	needsHelp := isStuckOrHinglish(text, reqData.HesitationMs)
-	coachSpec := resolveCoachLanguage(reqData.CoachLang)
+	nativeCode := strings.TrimSpace(reqData.NativeLang)
+	if nativeCode == "" {
+		nativeCode = reqData.CoachLang
+	}
+	nativeSpec := resolveLanguage(nativeCode, "hi-IN")
+	targetSpec := resolveLanguage(reqData.TargetLang, "en-IN")
+	personaName, personaGender, personaRole := pickTurnPersona(reqData.SceneID, reqData.TurnCount)
 
-	// Stage 1: Hint first (unless user explicitly spoke in an Indian script / asked Coach), Stage 2: Native Coach + Solo Repeat
-	if needsHelp {
-		if reqData.HelpLevel == 0 && !wantsDirectCoach(text) {
+	if !reqData.FinishSession && isStuckForLanguage(text, reqData.HesitationMs, nativeSpec, targetSpec, reqData.SceneID) {
+		if reqData.HelpLevel == 0 && !wantsDirectCoachForLanguage(text, targetSpec) {
 			hintMap := map[string][2]string{
 				"cafe":            {"Hint: Start politely with \"Could I have...\" and mention your drink & sugar preference.", "Hint: Don't worry about the surprise! Pick an alternative drink and ask politely."},
 				"office":          {"Hint: Say your name, what you study/do, and one line about what your project solves.", "Hint: Mention one thing you built yourself and one challenge you solved."},
@@ -1194,18 +1342,169 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 			}
 		}
 
-		// HelpLevel >= 1 -> Full Native Coach + force solo repeat
 		resp := localSceneTutorTemplate(reqData.SceneID, reqData.Step)
-		if intro, ok := localCoachIntros[coachSpec.Code]; ok {
+		if intro, ok := localCoachIntros[nativeSpec.Code]; ok {
 			resp.TutorHindi = intro
 		}
+		resp.SpeakerName = "Coach"
+		resp.SpeakerGender = "female"
+		resp.SpeakerRole = "tutor"
 		return resp
+	}
+
+	if reqData.FinishSession || reqData.Step >= 6 {
+		reports := map[string]struct {
+			closing string
+			card    ReportCard
+		}{
+			"cafe": {
+				closing: "Awesome, coming right up! Your order will be ready in two minutes — enjoy!",
+				card: ReportCard{
+					ClarityScore:       8,
+					ConfidenceScore:    9,
+					Strength:           "You handled a sudden menu/payment change politely without panicking.",
+					ImprovementTip:     "Use softening phrases like 'Could I have...' or 'Instead, I'll take...' for even smoother tone.",
+					ConsistencyVerdict: "Consistent polite framing across multi-turn counter follow-ups.",
+					DifficultSentences: []SavedSentence{
+						{English: "Could I please get a cold coffee with less sugar?", Hindi: "Kya mujhe kam cheeni ke saath cold coffee mil sakti hai?"},
+						{English: "That is totally fine, I will take an iced tea instead.", Hindi: "Koi baat nahi, main iske badle iced tea lunga."},
+					},
+					RealLifeTask: "Visit your nearest café or tea stall today and order your drink in " + targetSpec.Name + ".",
+				},
+			},
+			"office": {
+				closing: "Great answer — you explained the 'why' clearly and stayed calm under pressure. We'll be in touch soon!",
+				card: ReportCard{
+					ClarityScore:       9,
+					ConfidenceScore:    8,
+					Strength:           "You answered an unexpected follow-up directly instead of repeating memorized lines.",
+					ImprovementTip:     "Keep answers structured: 1 sentence context, 1 sentence what you built, 1 sentence impact.",
+					ConsistencyVerdict: "Held your technical reasoning steadily through follow-up questioning.",
+					DifficultSentences: []SavedSentence{
+						{English: "I built a voice coach app to help learners speak fluently.", Hindi: "Maine learners ko fluently bolne me madad karne ke liye voice coach app banaya."},
+						{English: "My main focus was keeping responses fast and natural.", Hindi: "Mera main focus jawab ko tez aur natural rakhna tha."},
+					},
+					RealLifeTask: "Explain your current project out loud to a friend or mirror in 30 seconds in " + targetSpec.Name + " today.",
+				},
+			},
+			"park": {
+				closing: "You've got it! Follow that path and you'll reach in five minutes. Have a great day!",
+				card: ReportCard{
+					ClarityScore:       8,
+					ConfidenceScore:    9,
+					Strength:           "You approached a stranger politely and adapted when the route changed.",
+					ImprovementTip:     "Repeat the key landmark back ('So, turn right after the gate?') to double-check directions.",
+					ConsistencyVerdict: "Clear conversational pacing and polite confirmation.",
+					DifficultSentences: []SavedSentence{
+						{English: "Excuse me, could you tell me the way to the metro station?", Hindi: "Maaf kijiyega, kya aap metro station ka rasta bata sakte hain?"},
+						{English: "Which alternate gate should I take?", Hindi: "Mujhe kaunsa doosra gate lena chahiye?"},
+					},
+					RealLifeTask: "Next time you are outside, ask someone a quick direction or time question politely in " + targetSpec.Name + ".",
+				},
+			},
+			"public_speaking": {
+				closing: "Big round of applause! You owned the stage and handled that audience Q&A cleanly.",
+				card: ReportCard{
+					ClarityScore:       9,
+					ConfidenceScore:    9,
+					Strength:           "You opened clearly and stayed composed when challenged by audience questions.",
+					ImprovementTip:     "Pause for 1 second before answering a tough question — it makes you sound authoritative.",
+					ConsistencyVerdict: "Maintained strong stage presence and calm delivery.",
+					DifficultSentences: []SavedSentence{
+						{English: "Great question! Here is how we handle that in real life.", Hindi: "Bahut achha sawaal! Asal zindagi me hum ise aise handle karte hain."},
+						{English: "Let me give you one concrete real-world example.", Hindi: "Main aapko ek real-world example deta hoon."},
+					},
+					RealLifeTask: "Record a 45-second voice note pitching your topic out loud in " + targetSpec.Name + ".",
+				},
+			},
+			"debate": {
+				closing: "Sharp rebuttal! Both debaters felt the heat—you held your ground with calm logic.",
+				card: ReportCard{
+					ClarityScore:       8,
+					ConfidenceScore:    9,
+					Strength:           "You respected the opposing view while defending your core argument.",
+					ImprovementTip:     "Use bridge phrases like 'That's a fair concern, however...' before dropping your strongest point.",
+					ConsistencyVerdict: "Stood firm under multi-speaker pushback without conceding your premise.",
+					DifficultSentences: []SavedSentence{
+						{English: "That is a fair point, however real-world evidence shows otherwise.", Hindi: "Yeh point sahi hai, lekin real-world evidence kuch aur dikhata hai."},
+						{English: "Let us separate short-term convenience from long-term impact.", Hindi: "Chaliye short-term aasani aur long-term asar ko alag dekhte hain."},
+					},
+					RealLifeTask: "Pick one headline tonight and speak two points for and against it out loud in " + targetSpec.Name + ".",
+				},
+			},
+			"learn_skill": {
+				closing: "Maza aa gaya! You understood the concept and caught the trick—great Desi explanation session!",
+				card: ReportCard{
+					ClarityScore:       9,
+					ConfidenceScore:    9,
+					Strength:           "You stayed curious, connected abstract ideas to everyday desi examples, and reasoned step by step.",
+					ImprovementTip:     "Try explaining this concept back to a friend in 3 simple sentences tonight without using jargon.",
+					ConsistencyVerdict: "Active curiosity and strong conceptual recall.",
+					DifficultSentences: []SavedSentence{
+						{English: "Think of it like a chai tapri queue—first in, first served!", Hindi: "Ise chai tapri ki line samjho—jo pehle aaya, uska number pehle!"},
+					},
+					RealLifeTask: "Teach this exact concept to one friend or younger sibling using a funny food analogy today.",
+				},
+			},
+			"networking": {
+				closing: "Loved chatting with you! Let's stay connected — enjoy the rest of the meetup.",
+				card: ReportCard{
+					ClarityScore:       9,
+					ConfidenceScore:    9,
+					Strength:           "You kept the conversation two-way instead of giving one-word answers.",
+					ImprovementTip:     "Always end your intro with an open question ('What are you building lately?') to keep flow natural.",
+					ConsistencyVerdict: "Natural curiosity and warm rapport across turns.",
+					DifficultSentences: []SavedSentence{
+						{English: "Nice to meet you! What kind of projects are you working on lately?", Hindi: "Milkar achha laga! Aajkal aap kis tarah ke projects par kaam kar rahe hain?"},
+					},
+					RealLifeTask: "Say hello and strike up a 2-sentence chat with someone new at college or work today.",
+				},
+			},
+		}
+		entry, ok := reports[reqData.SceneID]
+		if !ok {
+			entry = reports["cafe"]
+		}
+		return TurnResponse{
+			Mode:          "npc",
+			NpcReply:      entry.closing,
+			NextHelpLevel: 0,
+			NextStep:      reqData.Step + 1,
+			Completed:     true,
+			ReportCard:    &entry.card,
+			SpeakerName:   personaName,
+			SpeakerGender: personaGender,
+			SpeakerRole:   personaRole,
+			Engine:        "local",
+		}
+	}
+
+	if reqData.SceneID == "learn_skill" {
+		topic := strings.TrimSpace(reqData.CustomTopic)
+		if topic == "" {
+			topic = "this concept"
+		}
+		analogies := []string{
+			fmt.Sprintf("Arre yaar, %s bilkul garam Aloo ke Parathe aur dahi jaisa hai! Ek layer upar, ek layer andar—ab batao agar main butter bhool jaaun toh kya hoga?", topic),
+			fmt.Sprintf("Mast! Ab socho Chole Bhature ki plate hai—%s me bhi main hero ek hi cheez hoti hai, baaki sab chutney hai. Tumhare hisaab se iska asli real-life use kahan hota hai?", topic),
+			fmt.Sprintf("Ek second, gully cricket wala twist! Agar %s me ek rule ulta kar dein, toh match jeetega kaun? Zara apni bhasha me samjhao mujhe!", topic),
+		}
+		return TurnResponse{
+			Mode:          "npc",
+			NpcReply:      analogies[reqData.Step%len(analogies)],
+			NextHelpLevel: 0,
+			NextStep:      reqData.Step + 1,
+			SpeakerName:   personaName,
+			SpeakerGender: personaGender,
+			SpeakerRole:   personaRole,
+			Engine:        "local",
+		}
 	}
 
 	if reqData.Step == 0 {
 		surprises := map[string][]string{
 			"cafe": {
-				"Oh! Sorry sir, our cold coffee blender just stopped working. Would you like an iced Americano or hot masala chai instead?",
+				"Oh! Sorry, our cold coffee blender just stopped working. Would you like an iced Americano or hot masala chai instead?",
 				"Actually, we just ran out of regular milk — we only have almond or oat milk left. Would one of those work for you?",
 				"Sure thing! By the way, our card machine is down right now — will UPI or cash be okay with you?",
 			},
@@ -1218,16 +1517,15 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 				"Sure, go straight past the fountain! Wait — are you heading to the North entry or the ticket counter side?",
 			},
 			"public_speaking": {
-				"Great opening! Quick audience question: how do you keep users from getting bored after day three?",
-				"Strong hook! What if a user is in a super noisy bus or hostel — can they still practice?",
+				"Great opening! Quick audience question: what proves this actually works when someone tries it on day one?",
+				"Strong hook! What happens in the real world when your biggest assumption fails?",
 			},
 			"debate": {
-				"Good point! But let me challenge that: don't students get lazy if an AI always rescues them in Hindi?",
-				"Interesting angle — yet isn't speaking to a human teacher still irreplaceable for body language?",
+				"Good point, let me push back right there: isn't that taking the easy shortcut instead of fixing the root problem?",
+				"Interesting claim—yet real-world data often contradicts that. How do you defend your side against practical tradeoffs?",
 			},
 			"networking": {
-				"Oh awesome! Funny coincidence, I am hiring interns next month — what is one project you are genuinely proud of?",
-				"That sounds super cool! Wait, I have to grab a coffee in two minutes — give me the 15-second version of what you're looking to learn!",
+				"Oh awesome! What is one project or skill you are genuinely obsessed with learning right now?",
 			},
 		}
 		pool := surprises[reqData.SceneID]
@@ -1239,119 +1537,39 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 			twistReply = pickVariant(reqData.SessionSeed, 0, pool)
 		}
 		return TurnResponse{
-			Mode:           "npc",
-			NpcReply:       twistReply,
-			IsSurprise:     true,
-			NextHelpLevel:  0,
-			MustRepeatSolo: false,
-			NextStep:       1,
-			Engine:         "local",
+			Mode:          "npc",
+			NpcReply:      twistReply,
+			IsSurprise:    true,
+			NextHelpLevel: 0,
+			NextStep:      1,
+			SpeakerName:   personaName,
+			SpeakerGender: personaGender,
+			SpeakerRole:   personaRole,
+			Engine:        "local",
 		}
 	}
 
-	// Step >= 1 -> Complete + Rich Report Card
-	reports := map[string]struct {
-		closing string
-		card    ReportCard
-	}{
-		"cafe": {
-			closing: "Awesome, coming right up! Your order will be ready in two minutes — enjoy!",
-			card: ReportCard{
-				ClarityScore:    8,
-				ConfidenceScore: 9,
-				Strength:        "You handled a sudden menu/payment change politely without panicking.",
-				ImprovementTip:  "Use softening phrases like 'Could I have...' or 'Instead, I'll take...' for even smoother tone.",
-				DifficultSentences: []SavedSentence{
-					{English: "Could I please get a cold coffee with less sugar?", Hindi: "Kya mujhe kam cheeni ke saath cold coffee mil sakti hai?"},
-					{English: "That is totally fine, I will take an iced tea instead.", Hindi: "Koi baat nahi, main iske badle iced tea lunga."},
-				},
-				RealLifeTask: "Visit your nearest café or tea stall today and order your drink using one polite English sentence.",
-			},
-		},
-		"office": {
-			closing: "Great answer — you explained the 'why' clearly and stayed calm under pressure. We'll be in touch soon!",
-			card: ReportCard{
-				ClarityScore:    9,
-				ConfidenceScore: 8,
-				Strength:        "You answered an unexpected follow-up directly instead of repeating memorized lines.",
-				ImprovementTip:  "Keep answers structured: 1 sentence context, 1 sentence what you built, 1 sentence impact.",
-				DifficultSentences: []SavedSentence{
-					{English: "I built a voice coach app to help learners speak English.", Hindi: "Maine learners ko English bolne me madad karne ke liye voice coach app banaya."},
-					{English: "My main focus was keeping responses fast and natural.", Hindi: "Mera main focus jawab ko tez aur natural rakhna tha."},
-				},
-				RealLifeTask: "Explain your current project out loud to a friend or mirror in 30 seconds in English today.",
-			},
-		},
-		"park": {
-			closing: "You've got it! Follow that path and you'll reach in five minutes. Have a great day!",
-			card: ReportCard{
-				ClarityScore:    8,
-				ConfidenceScore: 9,
-				Strength:        "You approached a stranger politely and adapted when the route changed.",
-				ImprovementTip:  "Repeat the key landmark back ('So, turn right after the gate?') to double-check directions.",
-				DifficultSentences: []SavedSentence{
-					{English: "Excuse me, could you tell me the way to the metro station?", Hindi: "Maaf kijiyega, kya aap metro station ka rasta bata sakte hain?"},
-					{English: "Which alternate gate should I take?", Hindi: "Mujhe kaunsa doosra gate lena chahiye?"},
-				},
-				RealLifeTask: "Next time you are outside, ask someone a quick direction or time question politely in English.",
-			},
-		},
-		"public_speaking": {
-			closing: "Big round of applause! You owned the stage and handled that audience curveball cleanly.",
-			card: ReportCard{
-				ClarityScore:    9,
-				ConfidenceScore: 9,
-				Strength:        "You opened clearly and stayed composed when interrupted by an audience question.",
-				ImprovementTip:  "Pause for 1 second before answering a tough question — it makes you sound authoritative.",
-				DifficultSentences: []SavedSentence{
-					{English: "Great question! Here is how we solve that in practice.", Hindi: "Bahut achha sawaal! Asal me hum ise aise solve karte hain."},
-					{English: "What makes this useful is daily five-minute practice.", Hindi: "Ise useful banata hai roz 5 minute ki practice."},
-				},
-				RealLifeTask: "Record a 30-second voice note pitching one idea you care about in English.",
-			},
-		},
-		"debate": {
-			closing: "Sharp rebuttal! You respected the opposing view while holding your ground cleanly.",
-			card: ReportCard{
-				ClarityScore:    8,
-				ConfidenceScore: 9,
-				Strength:        "You didn't just disagree — you acknowledged the counter-point before rebutting it.",
-				ImprovementTip:  "Use bridge words like 'However', 'On the other hand', or 'In practice' to sharpen contrast.",
-				DifficultSentences: []SavedSentence{
-					{English: "That is a fair point, however practice needs a safe space.", Hindi: "Yeh point sahi hai, lekin practice ke liye safe jagah chahiye."},
-					{English: "In practice, learners hesitate more from fear than grammar.", Hindi: "Asal me learners grammar se zyada dar ki wajah se rukte hain."},
-				},
-				RealLifeTask: "Pick one news topic tonight and speak two points for and against it out loud in English.",
-			},
-		},
-		"networking": {
-			closing: "Loved chatting with you! Let's definitely stay connected — enjoy the rest of the meetup.",
-			card: ReportCard{
-				ClarityScore:    9,
-				ConfidenceScore: 9,
-				Strength:        "You kept the conversation two-way instead of giving one-word answers.",
-				ImprovementTip:  "Always end your intro with an open question ('What are you working on?') to keep flow natural.",
-				DifficultSentences: []SavedSentence{
-					{English: "Nice to meet you! What kind of projects are you working on lately?", Hindi: "Milkar achha laga! Aajkal aap kis tarah ke projects par kaam kar rahe hain?"},
-					{English: "I would love to stay in touch and learn from your work.", Hindi: "Main connected rehna aur aapke kaam se seekhna chahunga."},
-				},
-				RealLifeTask: "Say hello and strike up a 2-sentence English chat with someone new at college or work today.",
-			},
-		},
+	// Step >= 1 ongoing open-ended conversational follow-up
+	followUps := map[string][]string{
+		"cafe":            {"Got it! Would you like it regular or large, and are you having it here or takeaway?", "Cool choice—anything else to go with that, maybe a sandwich or brownie?"},
+		"office":          {"Fair point! And how did you measure whether users actually liked or trusted that feature?", "Makes sense. Tell me about a tricky bug or disagreement you solved while building it."},
+		"park":            {"Awesome! Once you pass the fountain, take the shaded path on the left—do you want the landmark near the exit too?", "Perfect, you can't miss it from there. Are you meeting someone nearby or exploring the city?"},
+		"public_speaking": {"That clears up the first part! Another hand in the back row—how does this scale over the next two years?", "Sharp answer! One last follow-up from the front row: what should every listener do differently starting tomorrow?"},
+		"debate":          {"Wait a second—you addressed half the critique, not the cost side! Who actually pays the price if your side wins?", "I hear that counter, yet what about the edge cases you left out? Give me one concrete example."},
+		"networking":      {"Love that energy! Wait, what drew you to that problem in the first place?", "Totally agree! Are you looking to collaborate on something similar soon?"},
 	}
-
-	entry, ok := reports[reqData.SceneID]
-	if !ok {
-		entry = reports["cafe"]
+	fPool := followUps[reqData.SceneID]
+	if len(fPool) == 0 {
+		fPool = followUps["cafe"]
 	}
-
 	return TurnResponse{
 		Mode:          "npc",
-		NpcReply:      entry.closing,
+		NpcReply:      fPool[reqData.Step%len(fPool)],
 		NextHelpLevel: 0,
-		NextStep:      2,
-		Completed:     true,
-		ReportCard:    &entry.card,
+		NextStep:      reqData.Step + 1,
+		SpeakerName:   personaName,
+		SpeakerGender: personaGender,
+		SpeakerRole:   personaRole,
 		Engine:        "local",
 	}
 }
@@ -1373,8 +1591,12 @@ func processTurnWithOptionalAudio(key string, reqData TurnRequest) (TurnResponse
 	}
 	out.Transcript = reqData.UserText
 
+	nativeCode := strings.TrimSpace(reqData.NativeLang)
+	if nativeCode == "" {
+		nativeCode = reqData.CoachLang
+	}
 	if reqData.IncludeAudio && key != "" {
-		costPaise += attachTurnSpeech(key, reqData.SceneID, reqData.CoachLang, &out)
+		costPaise += attachTurnSpeech(key, reqData.SceneID, reqData.TargetLang, nativeCode, &out)
 	}
 	out.LatencyMs = time.Since(start).Milliseconds()
 	return out, costPaise
@@ -1477,31 +1699,69 @@ type voiceProfile struct {
 	Pitch   float64
 }
 
-func pickVoiceProfile(role, sceneID, coachLang string) voiceProfile {
+func pickPersonaVoice(role, sceneID, speakerGender, targetLang, nativeLang string) voiceProfile {
 	if role == "tutor" {
-		spec := resolveCoachLanguage(coachLang)
+		spec := resolveLanguage(nativeLang, "hi-IN")
 		return voiceProfile{Speaker: spec.Speaker, Lang: spec.TTSCode, Pace: 1.01, Pitch: 0.03}
+	}
+	if sceneID == "learn_skill" {
+		spec := resolveLanguage(nativeLang, "hi-IN")
+		speaker := spec.FemaleSpeaker
+		if speakerGender == "male" && spec.MaleSpeaker != "" {
+			speaker = spec.MaleSpeaker
+		}
+		if speaker == "" {
+			speaker = spec.Speaker
+		}
+		return voiceProfile{Speaker: speaker, Lang: spec.TTSCode, Pace: 1.03, Pitch: 0.06}
+	}
+	targetSpec := resolveLanguage(targetLang, "en-IN")
+	if targetSpec.Code != "en-IN" {
+		speaker := targetSpec.FemaleSpeaker
+		if speakerGender == "male" && targetSpec.MaleSpeaker != "" {
+			speaker = targetSpec.MaleSpeaker
+		}
+		if speaker == "" {
+			speaker = targetSpec.Speaker
+		}
+		return voiceProfile{Speaker: speaker, Lang: targetSpec.TTSCode, Pace: 1.02, Pitch: 0.02}
 	}
 	switch sceneID {
 	case "office":
-		// Crisp & confident interviewer voice
+		if speakerGender == "female" {
+			return voiceProfile{Speaker: "aparna_en_edtech", Lang: "en-IN", Pace: 1.02, Pitch: 0.0}
+		}
 		return voiceProfile{Speaker: "dev_en_conversational", Lang: "en-IN", Pace: 1.03, Pitch: 0.0}
 	case "park":
-		// Cheerful & energetic social voice
+		if speakerGender == "female" {
+			return voiceProfile{Speaker: "ishita_en_social", Lang: "en-IN", Pace: 1.04, Pitch: 0.04}
+		}
 		return voiceProfile{Speaker: "sunny_en_social", Lang: "en-IN", Pace: 1.04, Pitch: 0.04}
 	case "debate":
-		// Strong, bold, commanding voice for debating
+		if speakerGender == "female" {
+			if role == "moderator" {
+				return voiceProfile{Speaker: "ishita_en_social", Lang: "en-IN", Pace: 1.03, Pitch: 0.02}
+			}
+			return voiceProfile{Speaker: "aparna_en_edtech", Lang: "en-IN", Pace: 1.03, Pitch: -0.04}
+		}
 		return voiceProfile{Speaker: "shubh_en_ads", Lang: "en-IN", Pace: 1.03, Pitch: -0.10}
 	case "networking":
-		// Playful, upbeat teenage/youthful energy for networking
 		return voiceProfile{Speaker: "ritu_en_reels", Lang: "en-IN", Pace: 1.07, Pitch: 0.14}
 	case "public_speaking":
-		// Cheerful & confident host/audience voice
+		if speakerGender == "male" {
+			return voiceProfile{Speaker: "sunny_en_social", Lang: "en-IN", Pace: 1.04, Pitch: 0.04}
+		}
 		return voiceProfile{Speaker: "ishita_en_social", Lang: "en-IN", Pace: 1.04, Pitch: 0.05}
 	default:
-		// Cheerful & warm cafe barista voice
+		if speakerGender == "male" {
+			return voiceProfile{Speaker: "dev_en_conversational", Lang: "en-IN", Pace: 1.03, Pitch: 0.02}
+		}
 		return voiceProfile{Speaker: "simran_en_sales", Lang: "en-IN", Pace: 1.04, Pitch: 0.04}
 	}
+}
+
+func pickVoiceProfile(role, sceneID, coachLang string) voiceProfile {
+	return pickPersonaVoice(role, sceneID, "", "en-IN", coachLang)
 }
 
 func pickTTSSpeaker(role, sceneID, coachLang string) (speaker string, lang string, pace float64) {
@@ -1509,8 +1769,8 @@ func pickTTSSpeaker(role, sceneID, coachLang string) (speaker string, lang strin
 	return vp.Speaker, vp.Lang, vp.Pace
 }
 
-func synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneID, coachLang string) ([]byte, string, string, bool, error) {
-	vp := pickVoiceProfile(role, sceneID, coachLang)
+func synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneID, speakerGender, targetLang, nativeLang string) ([]byte, string, string, bool, error) {
+	vp := pickPersonaVoice(role, sceneID, speakerGender, targetLang, nativeLang)
 	speaker, defaultLang, pace, pitch := vp.Speaker, vp.Lang, vp.Pace, vp.Pitch
 	lang := languageCode
 	if lang == "" {
@@ -1563,34 +1823,41 @@ func synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneI
 	return raw, speaker, lang, false, nil
 }
 
-func synthesizeSarvamSpeechStream(key, text, role, languageCode, sceneID, coachLang string) ([]byte, string, string, error) {
-	raw, speaker, lang, _, err := synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneID, coachLang)
+func synthesizeSarvamSpeechStream(key, text, role, languageCode, speakerGender, sceneID, targetLang, nativeLang string) ([]byte, string, string, error) {
+	raw, speaker, lang, _, err := synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneID, speakerGender, targetLang, nativeLang)
 	return raw, speaker, lang, err
 }
 
-func synthesizeSarvamSpeech(key, text, role, languageCode, sceneID, coachLang string) (audioB64, speaker, lang string, cached bool, err error) {
-	raw, speaker, lang, cached, err := synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneID, coachLang)
+func synthesizeSarvamSpeech(key, text, role, languageCode, sceneID, speakerGender, targetLang, nativeLang string) (audioB64, speaker, lang string, cached bool, err error) {
+	raw, speaker, lang, cached, err := synthesizeSarvamSpeechStreamWithCache(key, text, role, languageCode, sceneID, speakerGender, targetLang, nativeLang)
 	if err != nil {
 		return "", speaker, lang, false, err
 	}
 	return base64.StdEncoding.EncodeToString(raw), speaker, lang, cached, nil
 }
 
-func attachTurnSpeech(key, sceneID, coachLang string, out *TurnResponse) int {
+func attachTurnSpeech(key, sceneID, targetLang, nativeLang string, out *TurnResponse) int {
 	var text, role, lang string
+	targetSpec := resolveLanguage(targetLang, "en-IN")
+	nativeSpec := resolveLanguage(nativeLang, "hi-IN")
 	switch out.Mode {
 	case "npc":
-		text, role, lang = out.NpcReply, "npc", "en-IN"
+		text, role, lang = out.NpcReply, "npc", targetSpec.TTSCode
+		if sceneID == "learn_skill" {
+			lang = nativeSpec.TTSCode
+		}
+		if out.SpeakerRole != "" {
+			role = out.SpeakerRole
+		}
 	case "tutor":
-		spec := resolveCoachLanguage(coachLang)
-		text, role, lang = out.TutorHindi, "tutor", spec.TTSCode
+		text, role, lang = out.TutorHindi, "tutor", nativeSpec.TTSCode
 	default:
 		return 0
 	}
 	if strings.TrimSpace(text) == "" {
 		return 0
 	}
-	audioB64, speaker, _, cached, err := synthesizeSarvamSpeech(key, text, role, lang, sceneID, coachLang)
+	audioB64, speaker, _, cached, err := synthesizeSarvamSpeech(key, text, role, lang, sceneID, out.SpeakerGender, targetLang, nativeLang)
 	if err != nil {
 		log.Printf("Inline turn TTS skipped (speaker=%s): %v", speaker, err)
 		return 0
@@ -1625,23 +1892,31 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	coachLang := reqData.CoachLang
-	if coachLang == "" && reqData.Role == "tutor" {
-		coachLang = reqData.LanguageCode
+	nativeLang := strings.TrimSpace(reqData.NativeLang)
+	if nativeLang == "" {
+		nativeLang = reqData.CoachLang
 	}
-	speaker, defaultLang, _ := pickTTSSpeaker(reqData.Role, reqData.SceneID, coachLang)
+	if nativeLang == "" && reqData.Role == "tutor" {
+		nativeLang = reqData.LanguageCode
+	}
+	role := reqData.Role
+	if reqData.SpeakerRole != "" && role != "tutor" {
+		role = reqData.SpeakerRole
+	}
+	vp := pickPersonaVoice(role, reqData.SceneID, reqData.SpeakerGender, reqData.TargetLang, nativeLang)
+	speaker := vp.Speaker
 	lang := reqData.LanguageCode
 	if lang == "" {
-		lang = defaultLang
+		lang = vp.Lang
 	}
-	cacheKey := speaker + "|" + lang + "|" + strings.TrimSpace(reqData.Text)
+	cacheKey := fmt.Sprintf("%s|%s|%.2f|%s", speaker, lang, vp.Pitch, strings.TrimSpace(reqData.Text))
 	if _, hit := getCachedTTS(cacheKey); !hit {
 		if !checkSarvamBudget(w, r, calcTTSCostPaise(reqData.Text)) {
 			return
 		}
 	}
 
-	audioB64, speaker, _, cached, err := synthesizeSarvamSpeech(key, reqData.Text, reqData.Role, reqData.LanguageCode, reqData.SceneID, coachLang)
+	audioB64, speaker, _, cached, err := synthesizeSarvamSpeech(key, reqData.Text, role, lang, reqData.SceneID, reqData.SpeakerGender, reqData.TargetLang, nativeLang)
 	if err != nil {
 		log.Printf("Sarvam TTS fallback (speaker=%s): %v", speaker, err)
 		writeJSON(w, http.StatusOK, map[string]any{"fallbackSpeech": true, "reason": err.Error()})
@@ -1679,11 +1954,18 @@ func handleTTSStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	coachLang := reqData.CoachLang
-	if coachLang == "" && reqData.Role == "tutor" {
-		coachLang = reqData.LanguageCode
+	nativeLang := strings.TrimSpace(reqData.NativeLang)
+	if nativeLang == "" {
+		nativeLang = reqData.CoachLang
 	}
-	vp := pickVoiceProfile(reqData.Role, reqData.SceneID, coachLang)
+	if nativeLang == "" && reqData.Role == "tutor" {
+		nativeLang = reqData.LanguageCode
+	}
+	role := reqData.Role
+	if reqData.SpeakerRole != "" && role != "tutor" {
+		role = reqData.SpeakerRole
+	}
+	vp := pickPersonaVoice(role, reqData.SceneID, reqData.SpeakerGender, reqData.TargetLang, nativeLang)
 	speaker, defaultLang, pace, pitch := vp.Speaker, vp.Lang, vp.Pace, vp.Pitch
 	lang := reqData.LanguageCode
 	if lang == "" {
@@ -2081,6 +2363,7 @@ func main() {
 	mux.HandleFunc("/api/tts/stream", handleTTSStream)
 	mux.HandleFunc("/api/translate", handleTranslate)
 	mux.HandleFunc("/api/doc-parse", handleDocParse)
+	mux.HandleFunc("/api/topic-brief", handleTopicBrief)
 	mux.HandleFunc("/api/ws", handleRealtimeWS)
 
 	log.Printf("Vartalaap Go server listening on :%s (sarvam=%v)", port, sarvamKey() != "")
