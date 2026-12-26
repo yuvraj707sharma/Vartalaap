@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	defaultUserBudgetPaise   = 500   // ₹5.00 per user per window
+	defaultUserBudgetPaise   = 2000  // ₹20.00 per user per window (~60+ live voice turns = 5 min across all 4 modules)
 	defaultGlobalBudgetPaise = 90000 // ₹900.00 safety floor inside ₹1000 hackathon credit
 	defaultBudgetWindowHours = 24
 	quotaCookieName          = "v_quota"

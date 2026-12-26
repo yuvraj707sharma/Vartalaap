@@ -70,7 +70,7 @@ export default function SavedPhrasesModal({
       if (res.status === 429 || data?.code === 'quota_exceeded') {
         setTranslations((prev) => ({
           ...prev,
-          [cacheKey]: '₹5.00 free demo quota reached',
+          [cacheKey]: '₹20.00 free demo quota reached',
         }));
         return;
       }

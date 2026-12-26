@@ -51,7 +51,7 @@ Every language works both as your **Mother Tongue (Coach & Desi ELI5 Buddy)** an
 - `backend/main.go` — Go REST API (`/api/turn`, `/api/voice-turn`, `/api/stt`, `/api/tts`, `/api/tts/stream`, `/api/translate`, `/api/doc-parse`, `/api/usage`), persona voice routing, and Sarvam orchestration
 - `backend/research.go` — Concurrent Wikipedia + Google News RSS grounding endpoint (`POST /api/topic-brief`)
 - `backend/realtime_ws.go` — Full-duplex WebSocket voice bridge (`/api/ws`) streaming mic PCM to Saaras v4 and streaming Bulbul MP3 chunks back
-- `backend/budget.go` — Per-user ₹5.00 (`USER_BUDGET_INR`) daily signed-cookie & IP usage guard
+- `backend/budget.go` — Per-user ₹20.00 (`USER_BUDGET_PAISE`) daily signed-cookie & IP usage guard (~5 min across all 4 modules)
 - `frontend/src/components/OnboardingFlow.jsx` & `SkillHub.jsx` — 3-step onboarding, Bento Hub, and Profile editor
 - `frontend/src/components/TopicPickerModal.jsx` — Voice/text custom topic launcher with live grounding fetch
 - `frontend/src/components/ConversationScene.jsx` & `utils/ambience.js` — Live voice/WebSocket stage, Consequence Meter, session timer, Hint → Coach rescue flow, Web Audio ambience, and Report Card

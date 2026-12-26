@@ -24,7 +24,8 @@ import {
 import { prefetchVoice, unlockVoiceAudio } from './utils/voice.js';
 import './App.css';
 
-const STORAGE_KEY = 'vartalaap_profile_v2';
+const STORAGE_KEY = 'vartalaap_profile_v3';
+const LEGACY_STORAGE_KEY = 'vartalaap_profile_v2';
 const REAL_LIFE_MINUTES_MS = 12 * 60 * 1000;
 
 function loadProfile() {
@@ -42,6 +43,21 @@ function loadProfile() {
         completedIds: Array.isArray(parsed.completedIds) ? parsed.completedIds : [],
         savedPhrases: Array.isArray(parsed.savedPhrases) ? parsed.savedPhrases : [],
         seenGuide: Boolean(parsed.seenGuide),
+      };
+    }
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      return {
+        name: legacy.name || '',
+        nativeLang: legacy.nativeLang || legacy.coachLang || 'hi-IN',
+        targetLang: legacy.targetLang || 'en-IN',
+        coachLang: legacy.nativeLang || legacy.coachLang || 'hi-IN',
+        onboarded: false, // Ensure V1 upgraders see the new 3-step onboarding once while keeping points & phrases
+        points: legacy.points || 0,
+        completedIds: Array.isArray(legacy.completedIds) ? legacy.completedIds : [],
+        savedPhrases: Array.isArray(legacy.savedPhrases) ? legacy.savedPhrases : [],
+        seenGuide: Boolean(legacy.seenGuide),
       };
     }
   } catch {

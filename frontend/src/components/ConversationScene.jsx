@@ -348,7 +348,7 @@ export default function ConversationScene({
       setIsThinking(false);
       setIsRecording(false);
       streamPlayerRef.current = null;
-      setStatusNote(msg?.error || 'Free ₹5.00 demo limit reached for this session.');
+      setStatusNote(msg?.error || 'Free ₹20.00 demo limit reached for this session.');
     },
   };
 
@@ -414,7 +414,7 @@ export default function ConversationScene({
         });
         const data = await res.json();
         if (res.status === 429 || data?.code === 'quota_exceeded') {
-          setStatusNote(data?.error || 'Free ₹5.00 demo limit reached for this session.');
+          setStatusNote(data?.error || 'Free ₹20.00 demo limit reached for this session.');
           return;
         }
         applyTurnResponse(data);
@@ -487,7 +487,7 @@ export default function ConversationScene({
         });
         const data = await res.json();
         if (res.status === 429 || data?.code === 'quota_exceeded') {
-          setStatusNote(data?.error || 'Free ₹5.00 demo limit reached for this session.');
+          setStatusNote(data?.error || 'Free ₹20.00 demo limit reached for this session.');
           return;
         }
         const finalTranscript = (data.transcript || fallbackTranscript || '').trim();
