@@ -48,47 +48,98 @@ Every language works both as your **Mother Tongue (Coach & Desi ELI5 Buddy)** an
 | **Punjabi** | `pa-IN` | `anand_pa_conversation` | `anand_pa_conversation` | `harpreet_pa_narration` |
 | **Odia** | `od-IN` (`or-IN` STT) | `rashmita_or_companion` | `debasish_or_narration` | `rashmita_or_companion` |
 
+## How to Use Vartalaap
+
+1. **Complete 3-Step Onboarding:** Enter your **Name**, select your **Mother Tongue** (11 options), and choose the **Target Language** you want to speak fluently. You can switch languages or update your name anytime under **Profile**.
+2. **Choose a Practice Mode from the Home Hub:**
+   - **Everyday Situations (Jaipur 3D Map):** Tap **Chai & Café**, **IT Office**, or **City Park**, read your goal, hold **Hold to Speak** (or press `Spacebar` on desktop, or switch on **Hands-Free**), and respond to sudden conversational twists.
+   - **Public Speaking Stage:** Type or speak any topic (or tap a suggestion) to launch an auditorium session with live Wikipedia/Google News facts, optional **Stage Audio** crowd ambience, and pointed audience Q&A.
+   - **Live Debate Arena:** Pick a debate topic; **Ananya · Moderator**, **Rohan · Pro-Motion**, and **Meera · Counter-Debater** kick off the panel live while **Sarvam Prism** updates your **Consequence Meter** (`Calm & Consistent` / `Contradiction Risk`).
+   - **Learn Any New Skill:** Enter any concept (e.g., *How UPI works*) to learn through Desi analogies, tap nodes on the animated **3-Step Concept Board**, and answer interactive **MCQ Checkpoints** inside the chat feed.
+3. **Word-by-Word AI Coach Rescue:** Whenever you freeze, click **Hint → Ask Coach**, or speak in your mother tongue, the Coach explains what was asked and invites you to **Hold to Practice with Coach** word-by-word before praising you and handing back solo control.
+4. **Finish & Grade + Saved Phrases:** Click **Finish & Grade** anytime (or talk through 6+ turns) to receive your personalized Report Card (`Before → After`, Consistency Verdict, scores, and Real-Life Mini Task). Coach-rescued and bookmarked lines appear in **Saved Phrases** (`Review Today` / `In 2 Days` / `In 4 Days` / `Mastered`).
+5. **Optional Fluent Voice Twin (Profile):** Open **Profile → My Fluent Voice Twin**, read the 10-second sample aloud, tap **Record 10s Voice Sample**, and toggle it ON so AI Coach guidance speaks in your cloned voice (falling back cleanly to `bulbul:v4-flash` if unavailable).
+
 ## Architecture & Project Structure
 
-- `backend/main.go` — Go REST API (`/api/turn`, `/api/voice-turn`, `/api/stt`, `/api/tts`, `/api/tts/stream`, `/api/translate`, `/api/doc-parse`, `/api/usage`), Coach word-by-word rehearsal, and Token Factory orchestration
+- `backend/main.go` — Go REST API (`/api/health`, `/api/usage`, `/api/turn`, `/api/voice-turn`, `/api/stt`, `/api/tts`, `/api/tts/stream`, `/api/translate`, `/api/doc-parse`), Coach word-by-word rehearsal, and Token Factory orchestration
 - `backend/research.go` — Concurrent Wikipedia + Google News RSS grounding, 3-speaker Debate panels, starter MCQs, and visual analogy flows (`POST /api/topic-brief`)
 - `backend/voice_clone.go` & `frontend/src/utils/wavRecorder.js` — Browser 16kHz PCM WAV capture + `/api/voice-clone` integration with Sarvam Instant Voice Cloning
-- `backend/realtime_ws.go` — Full-duplex WebSocket voice bridge (`/api/ws`) streaming mic PCM to Saaras v4 and streaming Bulbul / cloned audio chunks back
+- `backend/realtime_ws.go` — Full-duplex WebSocket voice bridge (`/api/ws`) streaming mic PCM to Saaras v4 and streaming Bulbul MP3 chunks back
 - `backend/budget.go` — Per-user ₹20.00 (`USER_BUDGET_PAISE`) daily signed-cookie & IP usage guard (~5 min across all 4 modules)
 - `frontend/src/components/OnboardingFlow.jsx` & `SkillHub.jsx` — 3-step onboarding, Bento Hub, Profile editor, and Voice Twin setup
 - `frontend/src/components/TopicPickerModal.jsx` — Voice/text custom topic launcher with live grounding fetch
 - `frontend/src/components/ConversationScene.jsx`, `SceneStageVisual.jsx` & `utils/ambience.js` — Live stage, interactive concept board, clickable MCQs, Consequence Meter, timer, Coach rehearsal loop, Web Audio ambience, and Report Card
 
-## Local Setup
+## Local Setup & Installation Guide
 
 ### Prerequisites
-- **Go 1.24+**
-- **Node.js 20+** and `npm`
-- A Sarvam AI API key from [indus.sarvam.ai](https://indus.sarvam.ai/key-management)
+- **Go 1.24+** ([go.dev/dl](https://go.dev/dl/))
+- **Node.js 20+** and `npm` ([nodejs.org](https://nodejs.org/))
+- A **Sarvam AI API key** from [indus.sarvam.ai](https://indus.sarvam.ai/key-management) *(optional for offline fallback mode; required for live Sarvam STT/TTS/LLM/Cloning)*
 
-### 1. Start the Go Backend (`:8080`)
+### 1. Clone the Repository
 ```bash
-cd backend
-cp .env.example .env
-# Add your key to backend/.env:
-# SARVAM_API_KEY=sk_...
-go run .
+git clone https://github.com/yuvraj707sharma/Vartalaap.git
+cd Vartalaap
 ```
 
-### 2. Start the Vite + React Frontend (`:5173`)
+### 2. Configure Backend Environment (`backend/.env`)
+Copy `backend/.env.example` to `backend/.env`:
+
+- **macOS / Linux:**
+  ```bash
+  cp backend/.env.example backend/.env
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  Copy-Item backend\.env.example backend\.env
+  ```
+
+Edit `backend/.env` and set your Sarvam API key:
+```env
+SARVAM_API_KEY=sk_your_sarvam_key_here
+PORT=8080
+```
+
+| Optional Backend Env Var | Default | Purpose |
+| --- | --- | --- |
+| `USER_BUDGET_PAISE` | `2000` (₹20.00) | Per-user daily Sarvam API spend cap in paise |
+| `GLOBAL_BUDGET_PAISE` | `90000` (₹900.00) | Global safety pool across all demo users |
+| `BUDGET_WINDOW_HOURS` | `24` | Rolling reset window for per-user budget |
+| `QUOTA_SECRET` | Derived from `SARVAM_API_KEY` | HMAC secret signing the `v_quota` browser cookie |
+
+*(Note: If `SARVAM_API_KEY` is left empty, the backend boots in local demo fallback mode using canned responses and browser SpeechSynthesis.)*
+
+### 3. Run the Go Backend (`:8080`)
+```bash
+cd backend
+go run .
+```
+Verify the server is healthy by opening `http://localhost:8080/api/health` (`{"sarvamConfigured":true,"status":"ok","userBudgetInr":20}`).
+
+### 4. Install & Run the React/Vite Frontend (`:5173`)
+Open a second terminal:
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api/*` (including `/api/ws` WebSocket streaming) to `http://localhost:8080`.
+Open **http://localhost:5173** in Chrome, Edge, or Safari and allow **Microphone permission** when holding **Hold to Speak**.
+Vite automatically proxies `/api/*` (including `/api/ws` WebSocket audio streaming) to `http://localhost:8080`.
 
-### 3. Run Tests & Production Build
+*(Optional split-origin hosting: set `VITE_API_BASE` and `VITE_WS_BASE` in `frontend/.env` to point to an external Go/ARMv7 backend URL.)*
+
+### 5. Run Tests & Production Build
 ```bash
 cd backend && go test -count=1 -v ./...
 cd ../frontend && npm run build
 ```
+
+### Troubleshooting
+- **Mic unavailable / HTTP blocked:** Browsers allow microphone access on `http://localhost` and `https://` URLs. When testing over LAN on a phone, deploy behind HTTPS (such as Vercel or a Cloudflare Tunnel).
+- **Reset local onboarding / saved state:** Open DevTools Console and run `localStorage.clear()` then reload, or use **Profile → Re-run 3-Step Welcome**.
 
 ## Deployment
 
