@@ -9,8 +9,19 @@ let cancelPendingResolve = null;
 const audioCache = new Map();
 const MAX_CACHE_ENTRIES = 24;
 
-function cacheKey({ text, role, languageCode, sceneId, speakerGender, targetLang, nativeLang }) {
-  return `${role || 'npc'}|${sceneId || ''}|${speakerGender || ''}|${targetLang || ''}|${nativeLang || ''}|${languageCode || ''}|${text}`;
+function cacheKey({
+  text,
+  role,
+  languageCode,
+  sceneId,
+  speakerGender,
+  targetLang,
+  nativeLang,
+  clonedVoiceId,
+  useVoiceClone,
+}) {
+  const cloneKey = useVoiceClone && clonedVoiceId && (role === 'tutor' || role === 'clone_preview') ? clonedVoiceId : '';
+  return `${role || 'npc'}|${cloneKey}|${sceneId || ''}|${speakerGender || ''}|${targetLang || ''}|${nativeLang || ''}|${languageCode || ''}|${text}`;
 }
 
 function saveToCache(key, entry) {
@@ -243,13 +254,25 @@ export async function playVoice({
   targetLang,
   speakerGender,
   speakerRole,
+  clonedVoiceId,
+  useVoiceClone,
   onStart,
   onEnd,
 }) {
   if (!text || !text.trim()) return { engine: 'none' };
 
   const resolvedLang = languageCode || (role === 'tutor' ? nativeLang || 'hi-IN' : targetLang || 'en-IN');
-  const key = cacheKey({ text, role, languageCode: resolvedLang, sceneId, speakerGender, targetLang, nativeLang });
+  const key = cacheKey({
+    text,
+    role,
+    languageCode: resolvedLang,
+    sceneId,
+    speakerGender,
+    targetLang,
+    nativeLang,
+    clonedVoiceId,
+    useVoiceClone,
+  });
   const cached = audioCache.get(key);
   if (cached) {
     return playAudioBase64({
@@ -284,6 +307,8 @@ export async function playVoice({
         targetLang,
         speakerGender,
         speakerRole,
+        clonedVoiceId: clonedVoiceId || undefined,
+        useVoiceClone: Boolean(useVoiceClone),
       }),
     });
     const data = await res.json();

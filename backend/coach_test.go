@@ -173,4 +173,10 @@ func TestVartalaap2MultiTurnAndGrounding(t *testing.T) {
 	if rightRehearsal.Mode != "coach_praise" || !rightRehearsal.RehearsalPassed || !rightRehearsal.MustRepeatSolo || !strings.Contains(rightRehearsal.TutorHindi, "Yuvraj") {
 		t.Fatalf("expected clean rehearsal attempt to appreciate Yuvraj and unlock solo handoff, got %+v", rightRehearsal)
 	}
+
+	// 7. Learn visual flow diagram fallback
+	vf := fallbackVisualFlow("How UPI works")
+	if vf == nil || len(vf.Nodes) != 3 {
+		t.Fatalf("expected 3-node fallbackVisualFlow for UPI, got %+v", vf)
+	}
 }

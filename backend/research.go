@@ -35,10 +35,24 @@ type PanelLine struct {
 	SpeakerRole   string `json:"speakerRole"`
 }
 
+type VisualNode struct {
+	Emoji    string `json:"emoji"`
+	Label    string `json:"label"`
+	SubLabel string `json:"subLabel"`
+}
+
+type VisualFlow struct {
+	Title   string       `json:"title"`
+	Caption string       `json:"caption"`
+	Nodes   []VisualNode `json:"nodes"`
+}
+
 type TopicBriefResponse struct {
 	Topic         string        `json:"topic"`
 	LiveContext   string        `json:"liveContext"`
 	Bullets       []string      `json:"bullets"`
+	ThumbnailURL  string        `json:"thumbnailUrl,omitempty"`
+	VisualFlow    *VisualFlow   `json:"visualFlow,omitempty"`
 	OpeningLine   string        `json:"openingLine"`
 	OpeningPanel  []PanelLine   `json:"openingPanel,omitempty"`
 	StarterQuiz   *QuizQuestion `json:"starterQuiz,omitempty"`
@@ -60,62 +74,65 @@ type rssFeed struct {
 	} `xml:"channel"`
 }
 
-func fetchWikipediaContext(ctx context.Context, topic string) []string {
+func fetchWikipediaContext(ctx context.Context, topic string) ([]string, string) {
 	cleaned := strings.TrimSpace(topic)
 	if cleaned == "" {
-		return nil
+		return nil, ""
 	}
 	searchURL := "https://en.wikipedia.org/w/api.php?action=opensearch&search=" +
 		url.QueryEscape(cleaned) + "&limit=2&namespace=0&format=json"
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	req.Header.Set("User-Agent", "VartalaapSkillGym/2.0 (educational-voice-app)")
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 128*1024))
 	resp.Body.Close()
 
 	var opensearch []json.RawMessage
 	if err := json.Unmarshal(raw, &opensearch); err != nil || len(opensearch) < 2 {
-		return nil
+		return nil, ""
 	}
 	var titles []string
 	if err := json.Unmarshal(opensearch[1], &titles); err != nil || len(titles) == 0 {
-		return nil
+		return nil, ""
 	}
 
 	title := strings.ReplaceAll(strings.TrimSpace(titles[0]), " ", "_")
 	sumURL := "https://en.wikipedia.org/api/rest_v1/page/summary/" + url.PathEscape(title)
 	sReq, err := http.NewRequestWithContext(ctx, http.MethodGet, sumURL, nil)
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	sReq.Header.Set("User-Agent", "VartalaapSkillGym/2.0 (educational-voice-app)")
 	sResp, err := httpClient.Do(sReq)
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	sRaw, _ := io.ReadAll(io.LimitReader(sResp.Body, 256*1024))
 	sResp.Body.Close()
 
 	var summary struct {
-		Title   string `json:"title"`
-		Extract string `json:"extract"`
+		Title     string `json:"title"`
+		Extract   string `json:"extract"`
+		Thumbnail struct {
+			Source string `json:"source"`
+		} `json:"thumbnail"`
 	}
 	if err := json.Unmarshal(sRaw, &summary); err != nil || strings.TrimSpace(summary.Extract) == "" {
-		return nil
+		return nil, ""
 	}
 	extract := strings.TrimSpace(summary.Extract)
 	if len(extract) > 360 {
 		extract = extract[:360] + "..."
 	}
-	return []string{fmt.Sprintf("Background (%s): %s", summary.Title, extract)}
+	return []string{fmt.Sprintf("Background (%s): %s", summary.Title, extract)}, strings.TrimSpace(summary.Thumbnail.Source)
 }
 
 func fetchGoogleNewsContext(ctx context.Context, topic string) []string {
@@ -154,19 +171,20 @@ func fetchGoogleNewsContext(ctx context.Context, topic string) []string {
 	return out
 }
 
-func gatherLiveTopicBullets(parent context.Context, topic string) ([]string, string) {
+func gatherLiveTopicBullets(parent context.Context, topic string) ([]string, string, string) {
 	ctx, cancel := context.WithTimeout(parent, 2500*time.Millisecond)
 	defer cancel()
 
 	var (
-		wg         sync.WaitGroup
-		wikiLines  []string
-		newsLines  []string
+		wg        sync.WaitGroup
+		wikiLines []string
+		thumbURL  string
+		newsLines []string
 	)
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		wikiLines = fetchWikipediaContext(ctx, topic)
+		wikiLines, thumbURL = fetchWikipediaContext(ctx, topic)
 	}()
 	go func() {
 		defer wg.Done()
@@ -181,7 +199,7 @@ func gatherLiveTopicBullets(parent context.Context, topic string) ([]string, str
 	if len(joined) > 950 {
 		joined = joined[:950]
 	}
-	return bullets, joined
+	return bullets, joined, thumbURL
 }
 
 func handleTopicBrief(w http.ResponseWriter, r *http.Request) {
@@ -214,7 +232,7 @@ func handleTopicBrief(w http.ResponseWriter, r *http.Request) {
 	if learner == "" {
 		learner = "friend"
 	}
-	bullets, liveContext := gatherLiveTopicBullets(r.Context(), topic)
+	bullets, liveContext, thumbURL := gatherLiveTopicBullets(r.Context(), topic)
 
 	// Default first speaker metadata per module
 	speakerName, speakerGender, speakerRole := "Aarav", "female", "moderator"
@@ -232,15 +250,19 @@ func handleTopicBrief(w http.ResponseWriter, r *http.Request) {
 		opening, hook, goal := fallbackTopicBrief(reqData.SceneID, topic, learner, nativeSpec, targetSpec)
 		var panel []PanelLine
 		var starterQuiz *QuizQuestion
+		var visualFlow *VisualFlow
 		if reqData.SceneID == "debate" {
 			panel = fallbackDebatePanel(topic, learner, targetSpec, opening)
 		} else if reqData.SceneID == "learn_skill" {
 			starterQuiz = fallbackLearnSkillQuiz(topic, nativeSpec)
+			visualFlow = fallbackVisualFlow(topic)
 		}
 		writeJSON(w, http.StatusOK, TopicBriefResponse{
 			Topic:         topic,
 			LiveContext:   liveContext,
 			Bullets:       bullets,
+			ThumbnailURL:  thumbURL,
+			VisualFlow:    visualFlow,
 			OpeningLine:   opening,
 			OpeningPanel:  panel,
 			StarterQuiz:   starterQuiz,
@@ -277,10 +299,10 @@ Also give a 1-sentence suggestedHook in %s and a 6-10 word goal.`,
 	case "learn_skill":
 		rolePrompt = fmt.Sprintf(
 			`You are %s, a super fun Indian kid-to-kid ELI5 buddy teaching %q to %q in %s (writing %s words in native script, weaving key %s terms cleanly). Live context: %q.
-Greet %s warmly by name in 2 short sentences using a vivid desi analogy (Aloo ke Parathe, Chole Bhature, Chai Tapri, or Gully Cricket), ask what their goal/level is or what part confuses them, AND include ONE crisp 3-option multiple-choice warmup question ("starterQuiz") in %s to check their starting intuition!`,
+Greet %s warmly by name in 2 short sentences using a vivid desi analogy (Aloo ke Parathe, Chole Bhature, Chai Tapri, or Gully Cricket), include ONE 3-option "starterQuiz" in %s, AND include a crisp 3-step visual diagram ("visualFlow") mapping the topic's real steps to your desi analogy so the user sees an animated flowchart!`,
 			speakerName, topic, learner, nativeSpec.Name, nativeSpec.Name, targetSpec.Name, liveContext, learner, nativeSpec.Name,
 		)
-		sys = rolePrompt + "\nReturn ONLY valid JSON: {\"openingLine\":\"...\",\"suggestedHook\":\"...\",\"goal\":\"...\",\"starterQuiz\":{\"prompt\":\"...\",\"options\":[\"opt1\",\"opt2\",\"opt3\"],\"correctIndex\":0,\"explanation\":\"...\"}}"
+		sys = rolePrompt + "\nReturn ONLY valid JSON: {\"openingLine\":\"...\",\"suggestedHook\":\"...\",\"goal\":\"...\",\"visualFlow\":{\"title\":\"...\",\"caption\":\"...\",\"nodes\":[{\"emoji\":\"📱\",\"label\":\"...\",\"subLabel\":\"Desi analogy\"},{\"emoji\":\"⚡\",\"label\":\"...\",\"subLabel\":\"...\"},{\"emoji\":\"✅\",\"label\":\"...\",\"subLabel\":\"...\"}]},\"starterQuiz\":{\"prompt\":\"...\",\"options\":[\"opt1\",\"opt2\",\"opt3\"],\"correctIndex\":0,\"explanation\":\"...\"}}"
 	default:
 		rolePrompt = fmt.Sprintf(
 			`You are %s welcoming %q onto the Public Speaking Stage to talk about %q in %s (use %s script). Real-world context: %q. Greet %s warmly by name in 1-2 energetic sentences and invite their opening pitch. Also provide a crisp 1-sentence suggestedHook in %s and a 6-10 word goal.`,
@@ -292,17 +314,19 @@ Greet %s warmly by name in 2 short sentences using a vivid desi analogy (Aloo ke
 	raw, err := callSarvamChat(key, []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": fmt.Sprintf("Learner: %s | Topic: %s", learner, topic)},
-	}, 460)
+	}, 580)
 
 	opening, hook, goal := fallbackTopicBrief(reqData.SceneID, topic, learner, nativeSpec, targetSpec)
 	var openingPanel []PanelLine
 	var starterQuiz *QuizQuestion
+	var visualFlow *VisualFlow
 	engine := "sarvam"
 	if err == nil {
 		var parsed struct {
 			OpeningLine   string        `json:"openingLine"`
 			OpeningPanel  []PanelLine   `json:"openingPanel"`
 			StarterQuiz   *QuizQuestion `json:"starterQuiz"`
+			VisualFlow    *VisualFlow   `json:"visualFlow"`
 			SuggestedHook string        `json:"suggestedHook"`
 			Goal          string        `json:"goal"`
 		}
@@ -321,6 +345,9 @@ Greet %s warmly by name in 2 short sentences using a vivid desi analogy (Aloo ke
 			if parsed.StarterQuiz != nil && strings.TrimSpace(parsed.StarterQuiz.Prompt) != "" && len(parsed.StarterQuiz.Options) >= 2 {
 				starterQuiz = parsed.StarterQuiz
 			}
+			if parsed.VisualFlow != nil && len(parsed.VisualFlow.Nodes) >= 2 {
+				visualFlow = parsed.VisualFlow
+			}
 			if strings.TrimSpace(parsed.SuggestedHook) != "" {
 				hook = strings.TrimSpace(parsed.SuggestedHook)
 			}
@@ -336,14 +363,21 @@ Greet %s warmly by name in 2 short sentences using a vivid desi analogy (Aloo ke
 	if reqData.SceneID == "debate" && len(openingPanel) < 2 {
 		openingPanel = fallbackDebatePanel(topic, learner, targetSpec, opening)
 	}
-	if reqData.SceneID == "learn_skill" && starterQuiz == nil {
-		starterQuiz = fallbackLearnSkillQuiz(topic, nativeSpec)
+	if reqData.SceneID == "learn_skill" {
+		if starterQuiz == nil {
+			starterQuiz = fallbackLearnSkillQuiz(topic, nativeSpec)
+		}
+		if visualFlow == nil {
+			visualFlow = fallbackVisualFlow(topic)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, TopicBriefResponse{
 		Topic:         topic,
 		LiveContext:   liveContext,
 		Bullets:       bullets,
+		ThumbnailURL:  thumbURL,
+		VisualFlow:    visualFlow,
 		OpeningLine:   opening,
 		OpeningPanel:  openingPanel,
 		StarterQuiz:   starterQuiz,
@@ -355,6 +389,59 @@ Greet %s warmly by name in 2 short sentences using a vivid desi analogy (Aloo ke
 		Engine:        engine,
 		LatencyMs:     time.Since(start).Milliseconds(),
 	})
+}
+
+func fallbackVisualFlow(topic string) *VisualFlow {
+	lower := strings.ToLower(topic)
+	switch {
+	case strings.Contains(lower, "upi"):
+		return &VisualFlow{
+			Title:   "How UPI Moves Money in 2 Seconds",
+			Caption: "Chai Tapri Analogy · Tap any step to ask Golu!",
+			Nodes: []VisualNode{
+				{Emoji: "📱", Label: "Your App", SubLabel: "Order Slip (VPA)"},
+				{Emoji: "🔄", Label: "NPCI Switch", SubLabel: "Chai Master Counter"},
+				{Emoji: "🏦", Label: "Friend's Bank", SubLabel: "Garam Chai Served!"},
+			},
+		}
+	case strings.Contains(lower, "api") || strings.Contains(lower, "json"):
+		return &VisualFlow{
+			Title:   "How APIs & JSON Talk",
+			Caption: "Restaurant Waiter Analogy · Tap any step to ask Golu!",
+			Nodes: []VisualNode{
+				{Emoji: "🧑‍💻", Label: "Frontend App", SubLabel: "Hungry Customer"},
+				{Emoji: "📝", Label: "JSON Request", SubLabel: "Waiter's Order Note"},
+				{Emoji: "🍳", Label: "Backend Server", SubLabel: "Kitchen Prepares Data"},
+			},
+		}
+	case strings.Contains(lower, "compound") || strings.Contains(lower, "interest"):
+		v := VisualNodeFlowCompound(topic)
+		return &v
+	default:
+		return &VisualFlow{
+			Title:   topic,
+			Caption: "Interactive Mental Model · Tap any block to explore!",
+			Nodes: []VisualNode{
+				{Emoji: "🌱", Label: "Input / Spark", SubLabel: "Starting Ingredient"},
+				{Emoji: "⚙️", Label: "Core Engine", SubLabel: "Real Action Step"},
+				{Emoji: "🎯", Label: "Real Result", SubLabel: "Everyday Output"},
+			},
+		}
+	}
+}
+
+func visualNodeFlowHelper() VisualFlow { return VisualFlow{} }
+
+func VisualNodeFlowCompound(topic string) VisualFlow {
+	return VisualFlow{
+		Title:   topic,
+		Caption: "Rolling Snowball / Aloo Paratha Layering · Tap any step!",
+		Nodes: []VisualNode{
+			{Emoji: "🪙", Label: "Base Money", SubLabel: "First Roti Layer"},
+			{Emoji: "📈", Label: "Interest Earns Interest", SubLabel: "Butter Adds Extra Puff"},
+			{Emoji: "🚀", Label: "Year 10 Jump", SubLabel: "Double Layered Tiffin"},
+		},
+	}
 }
 
 func fallbackDebatePanel(topic, learner string, targetSpec coachLanguageSpec, modOpening string) []PanelLine {

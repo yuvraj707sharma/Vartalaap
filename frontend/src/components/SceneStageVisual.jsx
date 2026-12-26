@@ -1,14 +1,75 @@
-import { BrainCircuit, MessageSquare, Mic, Sparkles, Users } from 'lucide-react';
+import { ArrowRight, BrainCircuit, MessageSquare, Mic, Sparkles, Users } from 'lucide-react';
 
 export default function SceneStageVisual({
   location,
   speakerMeta,
+  visualFlow,
+  thumbnailUrl,
+  onAskVisualNode,
   isSpeakingNpc,
   isListeningUser,
 }) {
   const isCafe = location.id === 'cafe';
   const isOffice = location.id === 'office';
   const isPark = location.id === 'park';
+
+  if (location.id === 'learn_skill' && visualFlow?.nodes?.length > 0) {
+    const displaySpeaker = speakerMeta?.name || location.initialSpeakerName || location.npcName;
+    return (
+      <div className="scene-visual-wrap">
+        <div className="learn-visual-board">
+          <div className="learn-visual-board__top">
+            {thumbnailUrl && (
+              <img
+                src={thumbnailUrl}
+                alt={location.customTopic || location.title}
+                className="learn-visual-thumb"
+                loading="lazy"
+              />
+            )}
+            <div className="learn-visual-meta">
+              <span className="studio-pill studio-pill--desi">
+                {displaySpeaker} · Live Concept Board
+              </span>
+              <h3>{visualFlow.title || location.customTopic || location.title}</h3>
+              {visualFlow.caption && <p>{visualFlow.caption}</p>}
+            </div>
+          </div>
+
+          <div className="visual-flow-track">
+            {visualFlow.nodes.map((node, i) => (
+              <div key={`${node.label}-${i}`} className="visual-flow-step">
+                <button
+                  type="button"
+                  className={`visual-node-card ${isSpeakingNpc && i === 1 ? 'is-pulsing' : ''}`}
+                  onClick={() => onAskVisualNode?.(node)}
+                  title={`Ask ${displaySpeaker} about ${node.label}`}
+                >
+                  <span className="visual-node-card__emoji">{node.emoji || '✨'}</span>
+                  <strong>{node.label}</strong>
+                  <small>{node.subLabel}</small>
+                </button>
+                {i < visualFlow.nodes.length - 1 && (
+                  <ArrowRight className="visual-arrow" size={16} aria-hidden="true" />
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="learn-visual-board__foot">
+            <div className={`studio-wave ${isSpeakingNpc || isListeningUser ? 'is-active' : ''}`}>
+              <span />
+              <span />
+              <span />
+              <span />
+              <span />
+            </div>
+            <span className="learn-visual-hint">Tap any block above to ask Golu about it</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!isCafe && !isOffice && !isPark) {
     const Icon =

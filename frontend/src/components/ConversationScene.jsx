@@ -101,6 +101,7 @@ export default function ConversationScene({
   rehearsalTargetRef.current = rehearsalTarget;
   const [coachPraiseMsg, setCoachPraiseMsg] = useState('');
   const [quizAnswers, setQuizAnswers] = useState({});
+  const [visualFlow, setVisualFlow] = useState(location.visualFlow || null);
   const [hintText, setHintText] = useState('');
   const [tutorPopup, setTutorPopup] = useState(null);
   const [reportCard, setReportCard] = useState(null);
@@ -174,11 +175,13 @@ export default function ConversationScene({
         targetLang: effectiveTargetLang,
         speakerGender: meta?.gender || 'female',
         speakerRole: meta?.role || 'npc',
+        clonedVoiceId: profile?.clonedVoiceId || '',
+        useVoiceClone: Boolean(profile?.useVoiceClone),
         onStart,
         onEnd,
       });
     },
-    [location.id, effectiveNativeLang, effectiveTargetLang]
+    [location.id, effectiveNativeLang, effectiveTargetLang, profile?.clonedVoiceId, profile?.useVoiceClone]
   );
 
   const speakLine = useCallback(
@@ -422,6 +425,9 @@ export default function ConversationScene({
         setActiveSpeaker(nextSpeaker);
 
         const reply = data.npcReply || 'Thank you!';
+        if (data.visualFlow?.nodes?.length > 0) {
+          setVisualFlow(data.visualFlow);
+        }
         setMessages((prev) => [
           ...prev,
           {
@@ -577,6 +583,8 @@ export default function ConversationScene({
             coachLang: effectiveNativeLang,
             nativeLang: effectiveNativeLang,
             targetLang: effectiveTargetLang,
+            clonedVoiceId: profile?.clonedVoiceId || '',
+            useVoiceClone: Boolean(profile?.useVoiceClone),
             customTopic: location.customTopic || '',
             liveContext: location.liveContext || '',
             documentContext: docContext,
@@ -650,6 +658,8 @@ export default function ConversationScene({
             coachLang: effectiveNativeLang,
             nativeLang: effectiveNativeLang,
             targetLang: effectiveTargetLang,
+            clonedVoiceId: profile?.clonedVoiceId || '',
+            useVoiceClone: Boolean(profile?.useVoiceClone),
             customTopic: location.customTopic || '',
             liveContext: location.liveContext || '',
             documentContext: docContext,
@@ -882,6 +892,8 @@ export default function ConversationScene({
         coachLang: effectiveNativeLang,
         nativeLang: effectiveNativeLang,
         targetLang: effectiveTargetLang,
+        clonedVoiceId: profile?.clonedVoiceId || '',
+        useVoiceClone: Boolean(profile?.useVoiceClone),
         customTopic: location.customTopic || '',
         liveContext: location.liveContext || '',
         documentContext: docContext,
@@ -1150,6 +1162,11 @@ export default function ConversationScene({
             <SceneStageVisual
               location={location}
               speakerMeta={activeSpeaker}
+              visualFlow={visualFlow}
+              thumbnailUrl={location.thumbnailUrl}
+              onAskVisualNode={(node) =>
+                submitTurn(`Explain "${node.label}" (${node.subLabel}) simply!`, 0, 0, false)
+              }
               isSpeakingNpc={isSpeakingNpc}
               isListeningUser={isRecording}
             />

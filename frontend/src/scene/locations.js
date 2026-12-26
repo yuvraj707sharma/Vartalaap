@@ -180,6 +180,8 @@ export function createSessionScenario(loc, targetLang = 'en-IN', brief = null, u
     greeting,
     openingPanel: brief?.openingPanel || [],
     starterQuiz: brief?.starterQuiz || null,
+    thumbnailUrl: brief?.thumbnailUrl || '',
+    visualFlow: brief?.visualFlow || null,
     twistPrompt: twistsPool[seed % twistsPool.length],
     goal: brief?.goal || loc.goal,
     customTopic: brief?.topic || '',

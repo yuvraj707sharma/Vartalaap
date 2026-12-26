@@ -43,6 +43,8 @@ function loadProfile() {
         completedIds: Array.isArray(parsed.completedIds) ? parsed.completedIds : [],
         savedPhrases: Array.isArray(parsed.savedPhrases) ? parsed.savedPhrases : [],
         seenGuide: Boolean(parsed.seenGuide),
+        clonedVoiceId: parsed.clonedVoiceId || '',
+        useVoiceClone: Boolean(parsed.useVoiceClone),
       };
     }
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
@@ -58,6 +60,8 @@ function loadProfile() {
         completedIds: Array.isArray(legacy.completedIds) ? legacy.completedIds : [],
         savedPhrases: Array.isArray(legacy.savedPhrases) ? legacy.savedPhrases : [],
         seenGuide: Boolean(legacy.seenGuide),
+        clonedVoiceId: '',
+        useVoiceClone: false,
       };
     }
   } catch {
@@ -73,6 +77,8 @@ function loadProfile() {
     completedIds: [],
     savedPhrases: [],
     seenGuide: false,
+    clonedVoiceId: '',
+    useVoiceClone: false,
   };
 }
 

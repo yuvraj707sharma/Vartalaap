@@ -103,6 +103,19 @@ export default function TopicPickerModal({ module, profile, onClose, onLaunch })
         topic: finalTopic,
         liveContext: '',
         bullets: [],
+        thumbnailUrl: '',
+        visualFlow:
+          module.id === 'learn_skill'
+            ? {
+                title: finalTopic,
+                caption: 'Desi Mental Model · Tap any block to ask Golu!',
+                nodes: [
+                  { emoji: '🌱', label: 'Start / Input', subLabel: 'First Ingredient' },
+                  { emoji: '⚡', label: 'How It Works', subLabel: 'Tapri Switch' },
+                  { emoji: '🎯', label: 'Real Result', subLabel: 'Delivered!' },
+                ],
+              }
+            : null,
         openingLine:
           module.id === 'learn_skill'
             ? `Arre wah ${learner}! Chalo "${finalTopic}" ko ekdum seedhe Desi style me samajhte hain—pehle batao, tumne iske baare me kya suna hai?`

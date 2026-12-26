@@ -1,4 +1,10 @@
+import { useEffect, useRef, useState } from 'react';
+import { Mic, Sparkles, Square, Trash2, Volume2 } from 'lucide-react';
 import { ALL_LANGUAGES, JAIPUR_LOCATIONS, TOPIC_MODULES, findLanguage } from '../scene/locations';
+import { startWavSampleRecorder } from '../utils/wavRecorder';
+import { playVoice, unlockVoiceAudio } from '../utils/voice';
+
+const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
 export default function SkillHub({
   profile,
@@ -132,6 +138,100 @@ export function ProfilePanel({ profile, onUpdateProfile, onResetOnboarding }) {
   const nativeObj = findLanguage(profile?.nativeLang, 'hi-IN');
   const targetObj = findLanguage(profile?.targetLang, 'en-IN');
 
+  const [isRecordingClone, setIsRecordingClone] = useState(false);
+  const [cloneSeconds, setCloneSeconds] = useState(0);
+  const [isUploadingClone, setIsUploadingClone] = useState(false);
+  const [cloneStatus, setCloneStatus] = useState('');
+  const wavRecRef = useRef(null);
+  const timerRef = useRef(null);
+
+  useEffect(() => () => {
+    clearInterval(timerRef.current);
+  }, []);
+
+  const stopAndCreateClone = async () => {
+    if (!wavRecRef.current) return;
+    clearInterval(timerRef.current);
+    setIsRecordingClone(false);
+    setIsUploadingClone(true);
+    setCloneStatus('Creating your Voice Twin via Sarvam Instant Voice Cloning...');
+    try {
+      const { wavBlob, durationSec } = await wavRecRef.current.stop();
+      wavRecRef.current = null;
+      if (durationSec < 4 || wavBlob.size < 4000) {
+        setCloneStatus('Recording too short — please speak clearly for 8–12 seconds.');
+        return;
+      }
+      const fd = new FormData();
+      fd.append('file', wavBlob, 'voice-twin.wav');
+      fd.append('name', `${profile?.name || 'Learner'} Voice Twin`);
+      fd.append('language', profile?.targetLang || 'en-IN');
+      const res = await fetch(`${API_BASE}/api/voice-clone`, { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok || !data?.voiceId) {
+        throw new Error(data?.error || 'Could not clone voice right now');
+      }
+      onUpdateProfile({ clonedVoiceId: data.voiceId, useVoiceClone: true });
+      setCloneStatus('Voice Twin ready! Tap Preview below to hear yourself.');
+    } catch (err) {
+      setCloneStatus(err?.message || 'Voice cloning unavailable — standard Bulbul voices remain active.');
+    } finally {
+      setIsUploadingClone(false);
+    }
+  };
+
+  const handleToggleRecordClone = async () => {
+    if (isRecordingClone) {
+      await stopAndCreateClone();
+      return;
+    }
+    setCloneStatus('');
+    try {
+      const rec = await startWavSampleRecorder();
+      wavRecRef.current = rec;
+      setCloneSeconds(0);
+      setIsRecordingClone(true);
+      timerRef.current = setInterval(() => {
+        setCloneSeconds((s) => {
+          if (s + 1 >= 12) {
+            stopAndCreateClone();
+            return 12;
+          }
+          return s + 1;
+        });
+      }, 1000);
+    } catch {
+      setCloneStatus('Microphone access needed to record a 10-second voice sample.');
+    }
+  };
+
+  const handlePreviewClone = () => {
+    if (!profile?.clonedVoiceId) return;
+    unlockVoiceAudio();
+    playVoice({
+      text: `Hello ${profile?.name || 'friend'}! This is your fluent Voice Twin ready to coach you!`,
+      role: 'clone_preview',
+      languageCode: profile?.targetLang || 'en-IN',
+      nativeLang: profile?.nativeLang || 'hi-IN',
+      targetLang: profile?.targetLang || 'en-IN',
+      clonedVoiceId: profile.clonedVoiceId,
+      useVoiceClone: true,
+    });
+  };
+
+  const handleDeleteClone = async () => {
+    const id = profile?.clonedVoiceId;
+    onUpdateProfile({ clonedVoiceId: '', useVoiceClone: false });
+    setCloneStatus('Removed Voice Twin. Standard Bulbul AI Coach restored.');
+    if (id) {
+      try {
+        await fetch(`${API_BASE}/api/voice-clone?voiceId=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      } catch {
+        // best-effort cleanup
+      }
+    }
+  };
+
   return (
     <section className="profile-panel" aria-label="Learner profile and language preferences">
       <div className="profile-card">
@@ -203,6 +303,75 @@ export function ProfilePanel({ profile, onUpdateProfile, onResetOnboarding }) {
               </button>
             ))}
           </div>
+        </div>
+
+        {/* Optional Sarvam Instant Voice Cloning Card ("Hear Your Future Fluent Self") */}
+        <div className="voice-twin-card">
+          <div className="voice-twin-card__head">
+            <div>
+              <span className="eyebrow">
+                <Sparkles size={11} /> Sarvam Instant Voice Cloning (Optional)
+              </span>
+              <h3>My Fluent Voice Twin</h3>
+            </div>
+            {profile?.clonedVoiceId && (
+              <label className="voice-twin-toggle">
+                <input
+                  type="checkbox"
+                  checked={Boolean(profile?.useVoiceClone)}
+                  onChange={(e) => onUpdateProfile({ useVoiceClone: e.target.checked })}
+                />
+                <span>{profile?.useVoiceClone ? 'Active in Coach' : 'Paused'}</span>
+              </label>
+            )}
+          </div>
+          <p className="voice-twin-sub">
+            Record 10 seconds of your own voice so your AI Coach speaks tips &amp; target replies in your own fluent voice. Standard Bulbul voices stay ready automatically as fallback.
+          </p>
+          <div className="voice-twin-sample-script">
+            <small>Read aloud clearly (~10 sec):</small>
+            <p>
+              &ldquo;Hi, I am {profile?.name || 'a learner'}. I enjoy practicing real conversations clearly and confidently every single day.&rdquo;
+            </p>
+          </div>
+
+          <div className="voice-twin-controls">
+            <button
+              type="button"
+              className={`primary-btn ${isRecordingClone ? 'is-recording-btn' : ''}`}
+              disabled={isUploadingClone}
+              onClick={handleToggleRecordClone}
+            >
+              {isRecordingClone ? <Square size={15} /> : <Mic size={16} />}
+              <span>
+                {isUploadingClone
+                  ? 'Cloning Voice...'
+                  : isRecordingClone
+                    ? `Stop & Clone (${cloneSeconds}s / 12s)`
+                    : profile?.clonedVoiceId
+                      ? 'Re-record 10s Sample'
+                      : 'Record 10s Voice Sample'}
+              </span>
+            </button>
+
+            {profile?.clonedVoiceId && (
+              <>
+                <button type="button" className="ghost-btn" onClick={handlePreviewClone}>
+                  <Volume2 size={15} />
+                  <span>Preview</span>
+                </button>
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  onClick={handleDeleteClone}
+                  aria-label="Remove voice clone"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </>
+            )}
+          </div>
+          {cloneStatus && <p className="voice-twin-status">{cloneStatus}</p>}
         </div>
 
         <div className="profile-actions">

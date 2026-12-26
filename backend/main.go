@@ -74,6 +74,8 @@ type TurnRequest struct {
 	CoachLang          string    `json:"coachLang,omitempty"`  // backward-compat alias for NativeLang
 	NativeLang         string    `json:"nativeLang,omitempty"` // learner's mother tongue (coach voice & language)
 	TargetLang         string    `json:"targetLang,omitempty"` // language learner wants to practice speaking
+	ClonedVoiceID      string    `json:"clonedVoiceId,omitempty"`
+	UseVoiceClone      bool      `json:"useVoiceClone,omitempty"`
 	CustomTopic        string    `json:"customTopic,omitempty"`
 	LiveContext        string    `json:"liveContext,omitempty"`
 	DocumentContext    string    `json:"documentContext,omitempty"`
@@ -92,6 +94,7 @@ type TurnResponse struct {
 	RehearsalPassed  bool          `json:"rehearsalPassed,omitempty"`
 	RehearsalTarget  string        `json:"rehearsalTarget,omitempty"`
 	Quiz             *QuizQuestion `json:"quiz,omitempty"`
+	VisualFlow       *VisualFlow   `json:"visualFlow,omitempty"`
 	NextHelpLevel    int           `json:"nextHelpLevel"`
 	IsSurprise       bool          `json:"isSurprise"`
 	NextStep         int           `json:"nextStep"`
@@ -113,7 +116,7 @@ type TurnResponse struct {
 
 type TTSRequest struct {
 	Text          string `json:"text"`
-	Role          string `json:"role"` // "npc" or "tutor"
+	Role          string `json:"role"` // "npc", "tutor", or "clone_preview"
 	LanguageCode  string `json:"languageCode"`
 	SceneID       string `json:"sceneId,omitempty"`
 	CoachLang     string `json:"coachLang,omitempty"`
@@ -121,6 +124,8 @@ type TTSRequest struct {
 	TargetLang    string `json:"targetLang,omitempty"`
 	SpeakerGender string `json:"speakerGender,omitempty"`
 	SpeakerRole   string `json:"speakerRole,omitempty"`
+	ClonedVoiceID string `json:"clonedVoiceId,omitempty"`
+	UseVoiceClone bool   `json:"useVoiceClone,omitempty"`
 }
 
 type TranslateRequest struct {
@@ -141,7 +146,7 @@ type coachLanguageSpec struct {
 }
 
 var coachLanguages = map[string]coachLanguageSpec{
-	"en-IN": {Code: "en-IN", Name: "English", TTSCode: "en-IN", STTCode: "en-IN", Speaker: "ishita_en_edtech", MaleSpeaker: "dev_en_conversational", FemaleSpeaker: "simran_en_sales"},
+	"en-IN": {Code: "en-IN", Name: "English", TTSCode: "en-IN", STTCode: "en-IN", Speaker: "aparna_en_edtech", MaleSpeaker: "dev_en_conversational", FemaleSpeaker: "simran_en_sales"},
 	"hi-IN": {Code: "hi-IN", Name: "Hindi", TTSCode: "hi-IN", STTCode: "hi-IN", Speaker: "ishita_enhi_companion", MaleSpeaker: "shubh_hi_customer", FemaleSpeaker: "aparna_hi_customer"},
 	"bn-IN": {Code: "bn-IN", Name: "Bengali", TTSCode: "bn-IN", STTCode: "bn-IN", Speaker: "roopa_bn_conversational", MaleSpeaker: "arnab_bn_conversation", FemaleSpeaker: "roopa_bn_conversational"},
 	"ta-IN": {Code: "ta-IN", Name: "Tamil", TTSCode: "ta-IN", STTCode: "ta-IN", Speaker: "nila_ta_customer", MaleSpeaker: "aravind_ta_ads", FemaleSpeaker: "nila_ta_customer"},
@@ -1154,9 +1159,14 @@ Return ONLY valid JSON:
 
 	quizInstruction := ""
 	jsonShape := `{"npcReply": "...", "shouldComplete": false}`
-	if reqData.SceneID == "learn_skill" && reqData.Step%2 == 0 {
-		quizInstruction = fmt.Sprintf(` Also include ONE fun 3-option multiple-choice checkpoint ("quiz") in %s testing what you just explained!`, nativeLang.Name)
-		jsonShape = `{"npcReply": "...", "shouldComplete": false, "quiz": {"prompt": "...", "options": ["...", "...", "..."], "correctIndex": 0, "explanation": "..."}}`
+	if reqData.SceneID == "learn_skill" {
+		if reqData.Step%2 == 0 {
+			quizInstruction = fmt.Sprintf(` Also include ONE fun 3-option MCQ ("quiz") in %s testing what you just explained, plus an updated 3-node "visualFlow" diagram!`, nativeLang.Name)
+			jsonShape = `{"npcReply": "...", "shouldComplete": false, "visualFlow": {"title": "...", "caption": "...", "nodes": [{"emoji":"🔹","label":"...","subLabel":"..."},{"emoji":"⚡","label":"...","subLabel":"..."},{"emoji":"✅","label":"...","subLabel":"..."}]}, "quiz": {"prompt": "...", "options": ["...", "...", "..."], "correctIndex": 0, "explanation": "..."}}`
+		} else {
+			quizInstruction = ` Also optionally include an updated 3-node "visualFlow" diagram for this step.`
+			jsonShape = `{"npcReply": "...", "shouldComplete": false, "visualFlow": {"title": "...", "caption": "...", "nodes": [{"emoji":"🔹","label":"...","subLabel":"..."},{"emoji":"⚡","label":"...","subLabel":"..."},{"emoji":"✅","label":"...","subLabel":"..."}]}}`
+		}
 	}
 
 	sys := fmt.Sprintf(`%s
@@ -1169,7 +1179,7 @@ Return ONLY valid JSON: %s`, brief, reqData.SessionSeed, reqData.TurnCount, user
 	fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
 	fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
 
-	rawContent, err := callSarvamChat(key, fullMsgs, 360)
+	rawContent, err := callSarvamChat(key, fullMsgs, 420)
 	if err != nil {
 		return nil, err
 	}
@@ -1177,6 +1187,7 @@ Return ONLY valid JSON: %s`, brief, reqData.SessionSeed, reqData.TurnCount, user
 		NpcReply       string        `json:"npcReply"`
 		ShouldComplete bool          `json:"shouldComplete"`
 		Quiz           *QuizQuestion `json:"quiz"`
+		VisualFlow     *VisualFlow   `json:"visualFlow"`
 	}
 	if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || strings.TrimSpace(parsed.NpcReply) == "" {
 		cleanPlain := strings.TrimSpace(rawContent)
@@ -1200,11 +1211,16 @@ Return ONLY valid JSON: %s`, brief, reqData.SessionSeed, reqData.TurnCount, user
 	if parsed.Quiz != nil && strings.TrimSpace(parsed.Quiz.Prompt) != "" && len(parsed.Quiz.Options) >= 2 {
 		validQuiz = parsed.Quiz
 	}
+	var validFlow *VisualFlow
+	if parsed.VisualFlow != nil && len(parsed.VisualFlow.Nodes) >= 2 {
+		validFlow = parsed.VisualFlow
+	}
 
 	return &TurnResponse{
 		Mode:           "npc",
 		NpcReply:       parsed.NpcReply,
 		Quiz:           validQuiz,
+		VisualFlow:     validFlow,
 		IsSurprise:     isSurprise,
 		NextHelpLevel:  0,
 		MustRepeatSolo: false,
@@ -1816,7 +1832,7 @@ func processTurnWithOptionalAudio(key string, reqData TurnRequest) (TurnResponse
 		nativeCode = reqData.CoachLang
 	}
 	if reqData.IncludeAudio && key != "" {
-		costPaise += attachTurnSpeech(key, reqData.SceneID, reqData.TargetLang, nativeCode, &out)
+		costPaise += attachTurnSpeech(key, reqData.SceneID, reqData.TargetLang, nativeCode, reqData.ClonedVoiceID, reqData.UseVoiceClone, &out)
 	}
 	out.LatencyMs = time.Since(start).Milliseconds()
 	return out, costPaise
@@ -2056,7 +2072,7 @@ func synthesizeSarvamSpeech(key, text, role, languageCode, sceneID, speakerGende
 	return base64.StdEncoding.EncodeToString(raw), speaker, lang, cached, nil
 }
 
-func attachTurnSpeech(key, sceneID, targetLang, nativeLang string, out *TurnResponse) int {
+func attachTurnSpeech(key, sceneID, targetLang, nativeLang, clonedVoiceID string, useVoiceClone bool, out *TurnResponse) int {
 	var text, role, lang string
 	targetSpec := resolveLanguage(targetLang, "en-IN")
 	nativeSpec := resolveLanguage(nativeLang, "hi-IN")
@@ -2076,6 +2092,24 @@ func attachTurnSpeech(key, sceneID, targetLang, nativeLang string, out *TurnResp
 	}
 	if strings.TrimSpace(text) == "" {
 		return 0
+	}
+	if useVoiceClone && strings.TrimSpace(clonedVoiceID) != "" && (out.Mode == "tutor" || out.Mode == "coach_praise") {
+		if clonedRaw, cloneMime, cached, cloneErr := synthesizeSarvamClonedSpeech(key, text, clonedVoiceID, lang); cloneErr == nil {
+			out.AudioBase64 = base64.StdEncoding.EncodeToString(clonedRaw)
+			out.AudioFormat = "mp3"
+			if cloneMime == "audio/wav" {
+				out.AudioFormat = "wav"
+			}
+			out.AudioMimeType = cloneMime
+			out.AudioSpeaker = "voice_twin:" + clonedVoiceID
+			out.AudioModel = "sarvam-voice-cloning"
+			if cached {
+				return 0
+			}
+			return calcTTSCostPaise(text)
+		} else {
+			log.Printf("Voice clone turn TTS fallback to bulbul: %v", cloneErr)
+		}
 	}
 	audioB64, speaker, _, cached, err := synthesizeSarvamSpeech(key, text, role, lang, sceneID, out.SpeakerGender, targetLang, nativeLang)
 	if err != nil {
@@ -2120,7 +2154,7 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 		nativeLang = reqData.LanguageCode
 	}
 	role := reqData.Role
-	if reqData.SpeakerRole != "" && role != "tutor" {
+	if reqData.SpeakerRole != "" && role != "tutor" && role != "clone_preview" {
 		role = reqData.SpeakerRole
 	}
 	vp := pickPersonaVoice(role, reqData.SceneID, reqData.SpeakerGender, reqData.TargetLang, nativeLang)
@@ -2129,6 +2163,34 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 	if lang == "" {
 		lang = vp.Lang
 	}
+
+	if reqData.UseVoiceClone && strings.TrimSpace(reqData.ClonedVoiceID) != "" && (role == "tutor" || role == "clone_preview") {
+		if checkSarvamBudget(w, r, calcTTSCostPaise(reqData.Text)) {
+			if clonedRaw, cloneMime, cached, cloneErr := synthesizeSarvamClonedSpeech(key, reqData.Text, reqData.ClonedVoiceID, lang); cloneErr == nil {
+				if !cached {
+					debitSarvamBudget(w, r, calcTTSCostPaise(reqData.Text))
+				}
+				fmtName := "mp3"
+				if cloneMime == "audio/wav" {
+					fmtName = "wav"
+				}
+				writeJSON(w, http.StatusOK, map[string]any{
+					"audioBase64": base64.StdEncoding.EncodeToString(clonedRaw),
+					"format":      fmtName,
+					"mimeType":    cloneMime,
+					"engine":      "sarvam",
+					"model":       "sarvam-voice-cloning",
+					"speaker":     "voice_twin:" + reqData.ClonedVoiceID,
+				})
+				return
+			} else {
+				log.Printf("Voice clone /api/tts fallback to bulbul: %v", cloneErr)
+			}
+		} else {
+			return
+		}
+	}
+
 	cacheKey := fmt.Sprintf("%s|%s|%.2f|%s", speaker, lang, vp.Pitch, strings.TrimSpace(reqData.Text))
 	if _, hit := getCachedTTS(cacheKey); !hit {
 		if !checkSarvamBudget(w, r, calcTTSCostPaise(reqData.Text)) {
@@ -2584,6 +2646,7 @@ func main() {
 	mux.HandleFunc("/api/translate", handleTranslate)
 	mux.HandleFunc("/api/doc-parse", handleDocParse)
 	mux.HandleFunc("/api/topic-brief", handleTopicBrief)
+	mux.HandleFunc("/api/voice-clone", handleVoiceClone)
 	mux.HandleFunc("/api/ws", handleRealtimeWS)
 
 	log.Printf("Vartalaap Go server listening on :%s (sarvam=%v)", port, sarvamKey() != "")

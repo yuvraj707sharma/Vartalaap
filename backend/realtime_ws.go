@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -501,6 +502,27 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 						spokenText, role, lang = out.TutorHindi, "tutor", nativeSpec.TTSCode
 					}
 					if spokenText != "" {
+						if reqData.UseVoiceClone && strings.TrimSpace(reqData.ClonedVoiceID) != "" && (out.Mode == "tutor" || out.Mode == "coach_praise") {
+							if clonedRaw, cloneMime, _, cloneErr := synthesizeSarvamClonedSpeech(key, spokenText, reqData.ClonedVoiceID, lang); cloneErr == nil {
+								if preDialed != nil {
+									_ = preDialed.Close()
+								}
+								emit(map[string]any{
+									"type":     "audio_start",
+									"mimeType": cloneMime,
+									"speaker":  "voice_twin:" + reqData.ClonedVoiceID,
+									"model":    "sarvam-voice-cloning",
+								})
+								emit(map[string]any{
+									"type": "audio_chunk",
+									"data": base64.StdEncoding.EncodeToString(clonedRaw),
+								})
+								emit(map[string]any{"type": "audio_done"})
+								wsCost += calcTTSCostPaise(spokenText)
+								wsSpent = wsDebitPaise(wsIP, wsSpent, wsResetAt, wsCost)
+								return
+							}
+						}
 						if streamSarvamTTSWS(ctx, key, spokenText, role, lang, reqData.SceneID, out.SpeakerGender, reqData.TargetLang, nativeCode, preDialed, emit) {
 							wsCost += calcTTSCostPaise(spokenText)
 						}
