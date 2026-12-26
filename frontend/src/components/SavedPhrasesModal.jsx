@@ -88,14 +88,14 @@ export default function SavedPhrasesModal({
       <div className="modal-card saved-modal-card">
         <div className="saved-modal__head">
           <div className="tour-card__eyebrow">
-            <Bookmark size={11} /> Stuck-First Leitner Box
+            <Bookmark size={11} /> Saved phrases
           </div>
           <button type="button" className="guide-skip" onClick={onClose} aria-label="Close phrasebook">
             <X size={16} />
           </button>
         </div>
 
-        <h2 id="saved-title">Memory Palace &amp; Recall Queue</h2>
+        <h2 id="saved-title">Practise what you got stuck on</h2>
 
         {phrases.length > 0 && (
           <>
