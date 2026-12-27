@@ -29,8 +29,14 @@ import {
 import SceneStageVisual from './SceneStageVisual.jsx';
 import { findLanguage } from '../scene/locations.js';
 import {
+  isSfxMuted,
   playApplauseBurst,
+  playCelebrationChime,
+  playFluentChime,
   playMicChime,
+  playPowerupDing,
+  playStrikeBuzzer,
+  setSfxMuted,
   startStageAmbience,
   stopStageAmbience,
 } from '../utils/ambience.js';
@@ -107,6 +113,14 @@ export default function ConversationScene({
   const [reportCard, setReportCard] = useState(null);
   const [composure, setComposure] = useState(80);
   const [stanceSignal, setStanceSignal] = useState('composed');
+  const [hearts, setHearts] = useState(3);
+  const [combo, setCombo] = useState(0);
+  const [sessionXp, setSessionXp] = useState(0);
+  const [xpPopup, setXpPopup] = useState(null);
+  const [sfxMutedState, setSfxMutedState] = useState(() => isSfxMuted());
+  const hadRescueRef = useRef(false);
+  const sessionXpRef = useRef(0);
+  sessionXpRef.current = sessionXp;
   const [completed, setCompleted] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
@@ -372,8 +386,13 @@ export default function ConversationScene({
         setHelpLevel(data.nextHelpLevel ?? 1);
         setTutorPopup(null);
         setCoachPraiseMsg('');
+        setCombo(0);
         setStatusNote('Quick hint shown — hold Mic and try again!');
       } else if (data.mode === 'tutor') {
+        hadRescueRef.current = true;
+        setCombo(0);
+        setHearts((h) => Math.max(0, h - 1));
+        playStrikeBuzzer();
         setHintText('');
         setCoachPraiseMsg('');
         setMustRepeatSolo(false);
@@ -399,6 +418,11 @@ export default function ConversationScene({
           playServerOrFetchVoice(data.tutorHindi, 'tutor', effectiveNativeLang, data);
         }
       } else if (data.mode === 'coach_praise') {
+        playPowerupDing();
+        setHearts((h) => Math.min(3, h + 1));
+        setSessionXp((x) => x + 15);
+        setXpPopup('+15 XP Comeback!');
+        setTimeout(() => setXpPopup(null), 1700);
         setHintText('');
         setTutorPopup(null);
         setRehearsalTarget('');
@@ -416,6 +440,17 @@ export default function ConversationScene({
         setCoachPraiseMsg('');
         setMustRepeatSolo(false);
         setHelpLevel(0);
+
+        // Award fluent turn XP + Flow Combo
+        if (!data.completed) {
+          const nextCombo = data.stanceSignal === 'caved' ? 0 : combo + 1;
+          setCombo(nextCombo);
+          const turnGain = 15 + Math.min(3, nextCombo) * 5;
+          setSessionXp((x) => x + turnGain);
+          setXpPopup(nextCombo >= 2 ? `+${turnGain} XP · 🔥 ${nextCombo}x Flow` : `+${turnGain} XP`);
+          setTimeout(() => setXpPopup(null), 1700);
+          playFluentChime();
+        }
 
         const nextSpeaker = {
           name: data.speakerName || activeSpeaker.name,
@@ -451,9 +486,14 @@ export default function ConversationScene({
           stopStageAmbience();
           setAmbienceOn(false);
           playApplauseBurst();
-          setReportCard(data.reportCard || null);
+          playCelebrationChime();
+          const finalComposure = typeof data.composureScore === 'number' ? data.composureScore : composure;
+          const earnedStars = finalComposure >= 75 && !hadRescueRef.current ? 3 : finalComposure >= 75 ? 2 : 1;
+          const totalXp = sessionXpRef.current + earnedStars * 15;
+          setSessionXp(totalXp);
+          setReportCard({ ...(data.reportCard || {}), earnedStars, totalXp });
           setStatusNote('Session complete! Check your Report Card below.');
-          onComplete(location.id, data.reportCard?.realLifeTask);
+          onComplete(location.id, data.reportCard?.realLifeTask, totalXp, earnedStars);
         } else if (data.isSurprise) {
           setStatusNote(`Surprise twist! Respond naturally in ${targetSpec.name}.`);
         } else {
@@ -466,6 +506,8 @@ export default function ConversationScene({
       activeSpeaker.name,
       activeSpeaker.role,
       coachSpec.name,
+      combo,
+      composure,
       effectiveNativeLang,
       location.id,
       location.memoryAnchor,
@@ -1111,6 +1153,31 @@ export default function ConversationScene({
           </div>
 
           <div className="scene-header__right">
+            {!completed && (
+              <div className="stakes-pill" title="Confidence Hearts & Flow Combo">
+                <span className="stakes-hearts" aria-label={`${hearts} of 3 hearts`}>
+                  {[0, 1, 2].map((i) => (
+                    <span key={i} className={`heart-dot ${i < hearts ? 'is-full' : 'is-lost'}`}>
+                      ♥
+                    </span>
+                  ))}
+                </span>
+                {combo >= 2 && <span className="combo-chip">🔥 {combo}x</span>}
+              </div>
+            )}
+            <button
+              type="button"
+              className="hud-pill hud-pill--icon"
+              onClick={() => {
+                const next = !sfxMutedState;
+                setSfxMuted(next);
+                setSfxMutedState(next);
+              }}
+              title={sfxMutedState ? 'Unmute micro-SFX' : 'Mute micro-SFX'}
+              aria-label={sfxMutedState ? 'Unmute micro-SFX' : 'Mute micro-SFX'}
+            >
+              {sfxMutedState ? <VolumeX size={14} /> : <Volume2 size={14} />}
+            </button>
             {!completed && turnCount >= 1 && (
               <button
                 type="button"
@@ -1125,8 +1192,9 @@ export default function ConversationScene({
             )}
             <div className="reward-chip">
               {completed ? <CheckCircle2 size={14} /> : <Sparkles size={14} />}
-              <span>{completed ? 'Done (+1 pt)' : '+1 pt'}</span>
+              <span>{completed ? `Done (+${sessionXp} XP)` : `${sessionXp} XP`}</span>
             </div>
+            {xpPopup && <span className="floating-xp-pop">{xpPopup}</span>}
           </div>
         </header>
 
@@ -1190,17 +1258,36 @@ export default function ConversationScene({
                   </span>
                 </div>
 
-                {/* Live Consequence Meter backed by sarvam-prism */}
-                <div className={`composure-meter is-${stanceMeta.tone}`} title="Live Sarvam Prism Fluency & Consistency Meter">
-                  <span className="composure-meter__label">{stanceMeta.label}</span>
-                  <div className="composure-meter__track">
-                    <div
-                      className="composure-meter__fill"
-                      style={{ width: `${Math.max(12, Math.min(100, composure))}%` }}
-                    />
+                {/* Live Consequence Meter backed by sarvam-prism (Tug-of-War in Debate) */}
+                {location.id === 'debate' ? (
+                  <div className="tug-of-war-meter" title="Live Crowd Persuasion Tug-of-War (Sarvam Prism)">
+                    <div className="tug-of-war-meter__labels">
+                      <span>You {composure}%</span>
+                      <span>Panel {100 - composure}%</span>
+                    </div>
+                    <div className="tug-of-war-meter__track">
+                      <div
+                        className="tug-of-war-meter__you"
+                        style={{ width: `${Math.max(15, Math.min(85, composure))}%` }}
+                      />
+                      <span
+                        className="tug-of-war-meter__pin"
+                        style={{ left: `${Math.max(15, Math.min(85, composure))}%` }}
+                      />
+                    </div>
                   </div>
-                  <span className="composure-meter__val">{composure}%</span>
-                </div>
+                ) : (
+                  <div className={`composure-meter is-${stanceMeta.tone}`} title="Live Sarvam Prism Fluency & Consistency Meter">
+                    <span className="composure-meter__label">{stanceMeta.label}</span>
+                    <div className="composure-meter__track">
+                      <div
+                        className="composure-meter__fill"
+                        style={{ width: `${Math.max(12, Math.min(100, composure))}%` }}
+                      />
+                    </div>
+                    <span className="composure-meter__val">{composure}%</span>
+                  </div>
+                )}
               </div>
 
               {!completed && (
@@ -1523,8 +1610,15 @@ export default function ConversationScene({
               /* End-of-Scene Report Card & Save Difficult Sentences */
               <div className="report-card-pane">
                 <div className="report-card-head">
+                  <div className="report-stars-row" aria-label={`${reportCard?.earnedStars || 1} of 3 Mastery Stars`}>
+                    {[1, 2, 3].map((s) => (
+                      <span key={s} className={`mastery-star ${s <= (reportCard?.earnedStars || 1) ? 'is-earned' : ''}`}>
+                        ★
+                      </span>
+                    ))}
+                  </div>
                   <span className="done-badge-lg">
-                    <CheckCircle2 size={16} /> +1 Point Earned!
+                    <CheckCircle2 size={16} /> +{reportCard?.totalXp || sessionXp || 25} XP &amp; +1 Point!
                   </span>
                   <h3>Session Report Card</h3>
                 </div>

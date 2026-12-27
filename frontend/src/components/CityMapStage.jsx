@@ -74,7 +74,7 @@ export default function CityMapStage({ completedIds, onOpenLocation, onBackToHub
           }}
         >
           <img
-            src="/scenes/city-map.svg"
+            src="/scenes/city-map.webp"
             alt="Jaipur Isometric City Map"
             className="svg-map-artwork"
             draggable={false}

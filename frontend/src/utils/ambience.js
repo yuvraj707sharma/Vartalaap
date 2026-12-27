@@ -3,6 +3,39 @@ let ambienceCtx = null;
 let ambienceGain = null;
 let ambienceNoiseNode = null;
 let lfoOsc = null;
+const SFX_MUTE_KEY = 'vartalaap_sfx_muted';
+
+export function isSfxMuted() {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SFX_MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setSfxMuted(muted) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SFX_MUTE_KEY, muted ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function shouldSkipSfx() {
+  if (isSfxMuted()) return true;
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    try {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        return false; // audio cues are fine even with reduced visual motion; mute toggle controls audio
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return false;
+}
 
 function ensureAudioContext() {
   if (typeof window === 'undefined') return null;
@@ -92,6 +125,7 @@ export function stopStageAmbience() {
 }
 
 export function playMicChime(type = 'start') {
+  if (shouldSkipSfx()) return;
   const ctx = ensureAudioContext();
   if (!ctx) return;
   try {
@@ -118,6 +152,7 @@ export function playMicChime(type = 'start') {
 }
 
 export function playApplauseBurst() {
+  if (shouldSkipSfx()) return;
   const ctx = ensureAudioContext();
   if (!ctx) return;
   try {
@@ -147,6 +182,101 @@ export function playApplauseBurst() {
     filter.connect(gain);
     gain.connect(ctx.destination);
     src.start();
+  } catch {
+    // ignore
+  }
+}
+
+export function playFluentChime() {
+  if (shouldSkipSfx()) return;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    [523.25, 659.25].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.07);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.07, now + idx * 0.07 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.07 + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.07);
+      osc.stop(now + idx * 0.07 + 0.24);
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export function playStrikeBuzzer() {
+  if (shouldSkipSfx()) return;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(175, now);
+    osc.frequency.linearRampToValueAtTime(118, now + 0.26);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.075, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  } catch {
+    // ignore
+  }
+}
+
+export function playPowerupDing() {
+  if (shouldSkipSfx()) return;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    [587.33, 739.99, 880.0].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.065, now + idx * 0.06 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.06 + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.06);
+      osc.stop(now + idx * 0.06 + 0.2);
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export function playCelebrationChime() {
+  if (shouldSkipSfx()) return;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.075, now + idx * 0.08 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.34);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.08);
+      osc.stop(now + idx * 0.08 + 0.36);
+    });
   } catch {
     // ignore
   }

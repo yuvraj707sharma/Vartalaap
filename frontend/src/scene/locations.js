@@ -37,7 +37,7 @@ export const JAIPUR_LOCATIONS = [
     ],
     goal: 'Order a drink politely and adapt to a sudden surprise',
     memoryAnchor: 'Espresso Counter',
-    sceneSvg: '/scenes/cafe-scene.svg',
+    sceneSvg: '/scenes/cafe-scene.webp',
     aspectRatio: '16 / 9',
     accent: '#d95d39',
     hotspot: { left: '31.1%', top: '44.5%' },
@@ -58,7 +58,7 @@ export const JAIPUR_LOCATIONS = [
     ],
     goal: 'Introduce yourself cleanly and defend your work under follow-ups',
     memoryAnchor: 'Interview Whiteboard',
-    sceneSvg: '/scenes/office-scene.svg',
+    sceneSvg: '/scenes/office-scene.webp',
     aspectRatio: '16 / 9',
     accent: '#2563eb',
     hotspot: { left: '53.0%', top: '17.5%' },
@@ -79,7 +79,7 @@ export const JAIPUR_LOCATIONS = [
     ],
     goal: 'Ask clearly for directions and verify an alternate route',
     memoryAnchor: 'Central Fountain',
-    sceneSvg: '/scenes/park-scene.svg',
+    sceneSvg: '/scenes/park-scene.webp',
     aspectRatio: '4 / 3',
     accent: '#15803d',
     hotspot: { left: '64.4%', top: '43.2%' },
@@ -191,5 +191,48 @@ export function createSessionScenario(loc, targetLang = 'en-IN', brief = null, u
     initialSpeakerName: brief?.speakerName || loc.npcName,
     initialSpeakerGender: brief?.speakerGender || (loc.id === 'office' || loc.id === 'park' ? 'male' : 'female'),
     initialSpeakerRole: brief?.speakerRole || 'npc',
+  };
+}
+
+export const POPULAR_CITIES = [
+  'Jaipur',
+  'Bengaluru',
+  'Delhi NCR',
+  'Mumbai',
+  'Pune',
+  'Hyderabad',
+  'Chennai',
+  'Kolkata',
+  'Ahmedabad',
+];
+
+export const RANK_TIERS = [
+  { id: 'observer', name: 'Quiet Observer', minXp: 0, badge: '🌱' },
+  { id: 'chai_talker', name: 'Chai-Tapri Talker', minXp: 60, badge: '☕' },
+  { id: 'negotiator', name: 'Smooth Negotiator', minXp: 180, badge: '🤝' },
+  { id: 'commander', name: 'Stage Commander', minXp: 350, badge: '🎙️' },
+  { id: 'townhall_lead', name: 'Townhall Lead', minXp: 600, badge: '👑' },
+];
+
+export function getRankInfo(xpInput = 0) {
+  const xp = Math.max(0, Number(xpInput) || 0);
+  let current = RANK_TIERS[0];
+  let next = RANK_TIERS[1] || null;
+  for (let i = 0; i < RANK_TIERS.length; i += 1) {
+    if (xp >= RANK_TIERS[i].minXp) {
+      current = RANK_TIERS[i];
+      next = RANK_TIERS[i + 1] || null;
+    }
+  }
+  const prevMin = current.minXp;
+  const nextMin = next ? next.minXp : prevMin + 200;
+  const span = Math.max(1, nextMin - prevMin);
+  const progressPct = next ? Math.min(100, Math.round(((xp - prevMin) / span) * 100)) : 100;
+  return {
+    xp,
+    current,
+    next,
+    xpToNext: next ? Math.max(0, nextMin - xp) : 0,
+    progressPct,
   };
 }

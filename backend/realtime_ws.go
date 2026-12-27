@@ -514,8 +514,8 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 									"model":    "sarvam-voice-cloning",
 								})
 								emit(map[string]any{
-									"type": "audio_chunk",
-									"data": base64.StdEncoding.EncodeToString(clonedRaw),
+									"type":  "audio_chunk",
+									"audio": base64.StdEncoding.EncodeToString(clonedRaw),
 								})
 								emit(map[string]any{"type": "audio_done"})
 								wsCost += calcTTSCostPaise(spokenText)

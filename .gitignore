@@ -5,6 +5,7 @@ dist/
 !.env.example
 *.log
 *.exe
+backend/vartalaap-backend.exe
 .vercel
 .DS_Store
 
