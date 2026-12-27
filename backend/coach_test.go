@@ -180,3 +180,70 @@ func TestVartalaap2MultiTurnAndGrounding(t *testing.T) {
 		t.Fatalf("expected 3-node fallbackVisualFlow for UPI, got %+v", vf)
 	}
 }
+
+func TestGDJudgeModerationAndPlaygroundStore(t *testing.T) {
+	// 1. Flag word strike 1/2 -> flagged=true, kicked=false
+	strike1 := evaluateGDTurnLogic("", GDTurnRequest{
+		BubbleID:       "test-bubble-1",
+		City:           "Jaipur",
+		Topic:          "Remote vs WFO",
+		TargetLang:     "en-IN",
+		NativeLang:     "hi-IN",
+		SpeakerName:    "Tester",
+		FlagWords:      []string{"matlab", "umm"},
+		MaxStrikes:     2,
+		CurrentStrikes: 0,
+		UserText:       "Wait matlab I think remote is easier.",
+		AIPeersEnabled: true,
+	})
+	if !strike1.Flagged || strike1.Kicked || strike1.NextStrikes != 1 || strike1.MatchedWord != "matlab" {
+		t.Fatalf("expected strike 1 without kick for 'matlab', got %+v", strike1)
+	}
+
+	// 2. Strike 2/2 -> kicked=true
+	strike2 := evaluateGDTurnLogic("", GDTurnRequest{
+		BubbleID:       "test-bubble-1",
+		City:           "Jaipur",
+		Topic:          "Remote vs WFO",
+		TargetLang:     "en-IN",
+		NativeLang:     "hi-IN",
+		SpeakerName:    "Tester",
+		FlagWords:      []string{"matlab", "umm"},
+		MaxStrikes:     2,
+		CurrentStrikes: strike1.NextStrikes,
+		UserText:       "Umm maybe it depends on the team.",
+		AIPeersEnabled: true,
+	})
+	if !strike2.Flagged || !strike2.Kicked || strike2.NextStrikes != 2 {
+		t.Fatalf("expected auto-kick on strike 2/2, got %+v", strike2)
+	}
+
+	// 3. Clean GD contribution awards points + AI peer response
+	clean := evaluateGDTurnLogic("", GDTurnRequest{
+		BubbleID:       "test-bubble-1",
+		GuestID:        "guest-test-gd",
+		City:           "Jaipur",
+		Topic:          "Remote vs WFO",
+		TargetLang:     "en-IN",
+		NativeLang:     "hi-IN",
+		SpeakerName:    "Yuvraj",
+		FlagWords:      []string{"matlab", "umm"},
+		MaxStrikes:     2,
+		CurrentStrikes: 0,
+		UserText:       "Hybrid schedules give junior developers live mentorship in the office while preserving deep focus days at home.",
+		AIPeersEnabled: true,
+	})
+	if clean.Flagged || clean.PointsAwarded <= 0 || clean.AIPeerReply == "" {
+		t.Fatalf("expected clean GD turn with points and AI peer reply, got %+v", clean)
+	}
+
+	// 4. Playground presence & city leaderboard reflect updated points
+	pres := globalPlayground.getPresence("Jaipur")
+	if pres["onlineCount"].(int) < 1 || pres["peakHourLabel"].(string) == "" {
+		t.Fatalf("expected active Jaipur presence summary, got %+v", pres)
+	}
+	leaders := globalPlayground.getLeaderboard("Jaipur", "city")
+	if len(leaders) == 0 {
+		t.Fatalf("expected seeded/active leaders in Jaipur Townhall")
+	}
+}

@@ -2647,6 +2647,12 @@ func main() {
 	mux.HandleFunc("/api/doc-parse", handleDocParse)
 	mux.HandleFunc("/api/topic-brief", handleTopicBrief)
 	mux.HandleFunc("/api/voice-clone", handleVoiceClone)
+	mux.HandleFunc("/api/gd-turn", handleGDTurn)
+	mux.HandleFunc("/api/gd-verdict", handleGDVerdict)
+	mux.HandleFunc("/api/playground/presence", handlePlaygroundPresence)
+	mux.HandleFunc("/api/playground/bubbles", handlePlaygroundBubbles)
+	mux.HandleFunc("/api/playground/bubbles/turns", handlePlaygroundBubbleTurns)
+	mux.HandleFunc("/api/playground/leaderboard", handlePlaygroundLeaderboard)
 	mux.HandleFunc("/api/ws", handleRealtimeWS)
 
 	log.Printf("Vartalaap Go server listening on :%s (sarvam=%v)", port, sarvamKey() != "")

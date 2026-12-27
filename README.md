@@ -9,14 +9,14 @@ Built for the **Sarvam Year-End Hackathon** under **Resolution 04: Learn a New S
 ## What's New in Vartalaap 2.0
 
 1. **3-Step Onboarding & Any-to-Any Language Pair:** Set your **Name**, **Mother Tongue** (`nativeLang`), and **Target Speaking Language** (`targetLang`) on first launch—or update them anytime in the **Profile** tab (`HI → EN`, `EN → HI`, `TA → HI`, etc.). NPCs, debaters, study buddies, and your AI Coach greet and address you personally by name.
-2. **Unified Warm Cream & Terracotta Bento Skill Hub:** Mobile-first (`360px+` bottom thumb navigation) and desktop-ready (`>= 960px` sidebar rail + split-view stage):
+2. **Unified Warm Cream & Terracotta Bento Skill Hub (98% Lighter WebP Scenes):** Mobile-first (`360px+` bottom thumb navigation) and desktop-ready (`>= 960px` sidebar rail + split-view stage), powered by compressed WebP isometric scenes (`223 KB` total across all 4 scenes):
    - **Everyday Situations (Jaipur 3D Map):** Practice real-life scenarios in **Chai & Café**, **IT Office**, and **City Park** with dynamic twists in your chosen `targetLang`.
    - **Public Speaking Stage:** Enter or speak any topic, toggle synthesized Web Audio auditorium crowd ambience, inspect live Wikipedia/News bullets, and field realistic audience Q&A.
-   - **Live Debate Arena:** Launches with a live 3-speaker opening panel (*Ananya · Moderator*, *Rohan · Pro-Motion*, *Meera · Counter-Debater*) plus automatic follow-ups if you stay quiet, while Sarvam Prism tracks composure and stance consistency.
+   - **Live Debate Arena:** Launches with a live 3-speaker opening panel (*Ananya · Moderator*, *Rohan · Pro-Motion*, *Meera · Counter-Debater*) plus automatic follow-ups if you stay quiet, while Sarvam Prism drives a **50/50 Crowd Tug-of-War (`You vs. Panel`)** meter.
    - **Learn Any New Skill (Desi ELI5 Buddy + Visual Flow + MCQs):** Understand any topic in your mother tongue via relatable Indian analogies (*Aloo ke Parathe*, *Chole Bhature*, *Chai Tapri*, *Gully Cricket*), an **interactive 3-step animated concept diagram** + Wikipedia thumbnail, and **clickable MCQ checkpoints** inside the feed.
-3. **Human Word-by-Word Coach Rehearsal Loop:** When stuck, the Coach explains what was asked, lets you **practice the reply word-by-word with the Coach first** (highlighting exact missed words or praising you by name), and unlocks solo reply back to the room once you nail it.
+3. **Human Word-by-Word Coach Rehearsal Loop & Micro-Gamification:** Live sessions track **3 Confidence Hearts**, **Flow Combos (`2x`, `3x`)**, floating **XP turn popups**, muteable Web Audio cues, and **1–3★ Report Card Mastery**. When stuck, the Coach explains what was asked, lets you **practice the reply word-by-word with the Coach first** (highlighting exact missed words or praising you by name), and unlocks solo reply back to the room once you nail it.
 4. **Opt-In Fluent Voice Twin & Saved Phrases:** Record a 10-second `.wav` sample in **Profile** to hear AI Coach guidance and phrase previews in your own cloned voice via **Sarvam Instant Voice Cloning** (falling back automatically to `bulbul:v4-flash`), and review rescued phrases inside **Saved Phrases**.
-5. **Real-Time Web Grounding (`POST /api/topic-brief`):** Concurrently fetches Wikipedia summaries/thumbnails and Google News RSS headlines in Go (`backend/research.go`) with zero extra API keys.
+5. **Real-Time Web Grounding & Go Social GD Backend:** Concurrently fetches Wikipedia summaries/thumbnails and Google News RSS headlines in Go (`backend/research.go`), while `backend/gd_judge.go` and `backend/playground.go` expose zero-config **City Playground & AI GD Judge** endpoints (`/api/gd-turn`, `/api/gd-verdict`, `/api/playground/*`) with host flag-word strike/auto-kick moderation and a City/Global Townhall leaderboard.
 
 ## Sarvam AI Stack (7 Products & Token Factory Models Integrated)
 
@@ -63,13 +63,15 @@ Every language works both as your **Mother Tongue (Coach & Desi ELI5 Buddy)** an
 ## Architecture & Project Structure
 
 - `backend/main.go` — Go REST API (`/api/health`, `/api/usage`, `/api/turn`, `/api/voice-turn`, `/api/stt`, `/api/tts`, `/api/tts/stream`, `/api/translate`, `/api/doc-parse`), Coach word-by-word rehearsal, and Token Factory orchestration
+- `backend/gd_judge.go` — AI Group Discussion Judge (`POST /api/gd-turn`, `POST /api/gd-verdict`) running parallel fast-token + `sarvam-prism` host flag-word strike/auto-kick checks, `sarvam-105b-conversations` turn scoring (`substance`, `fluency`, `etiquette`), and rotating multi-gender AI roommate replies with `bulbul:v4-flash` audio
+- `backend/playground.go` — Zero-config Go City Playground store (`/api/playground/presence`, `/api/playground/bubbles`, `/api/playground/bubbles/turns`, `/api/playground/leaderboard`) with live AI starter bubbles per city, peak-hour presence tracking, Townhall rankings, and optional Upstash Redis REST persistence
 - `backend/research.go` — Concurrent Wikipedia + Google News RSS grounding, 3-speaker Debate panels, starter MCQs, and visual analogy flows (`POST /api/topic-brief`)
 - `backend/voice_clone.go` & `frontend/src/utils/wavRecorder.js` — Browser 16kHz PCM WAV capture + `/api/voice-clone` integration with Sarvam Instant Voice Cloning
 - `backend/realtime_ws.go` — Full-duplex WebSocket voice bridge (`/api/ws`) streaming mic PCM to Saaras v4 and streaming Bulbul MP3 chunks back
-- `backend/budget.go` — Per-user ₹20.00 (`USER_BUDGET_PAISE`) daily signed-cookie & IP usage guard (~5 min across all 4 modules)
+- `backend/budget.go` — Per-user ₹20.00 (`USER_BUDGET_PAISE`) daily signed-cookie & IP usage guard (~5 min across all modules)
 - `frontend/src/components/OnboardingFlow.jsx` & `SkillHub.jsx` — 3-step onboarding, Bento Hub, Profile editor, and Voice Twin setup
 - `frontend/src/components/TopicPickerModal.jsx` — Voice/text custom topic launcher with live grounding fetch
-- `frontend/src/components/ConversationScene.jsx`, `SceneStageVisual.jsx` & `utils/ambience.js` — Live stage, interactive concept board, clickable MCQs, Consequence Meter, timer, Coach rehearsal loop, Web Audio ambience, and Report Card
+- `frontend/src/components/ConversationScene.jsx`, `SceneStageVisual.jsx` & `utils/ambience.js` — Live stage, interactive concept board, clickable MCQs, Confidence Hearts, Flow Combos, 50/50 Debate Tug-of-War, timer, Coach rehearsal loop, Web Audio SFX & ambience, and 1–3★ Report Card
 
 ## Local Setup & Installation Guide
 
@@ -108,6 +110,7 @@ PORT=8080
 | `GLOBAL_BUDGET_PAISE` | `90000` (₹900.00) | Global safety pool across all demo users |
 | `BUDGET_WINDOW_HOURS` | `24` | Rolling reset window for per-user budget |
 | `QUOTA_SECRET` | Derived from `SARVAM_API_KEY` | HMAC secret signing the `v_quota` browser cookie |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Empty (in-memory store) | Optional Upstash Redis persistence for City Playground presence |
 
 *(Note: If `SARVAM_API_KEY` is left empty, the backend boots in local demo fallback mode using canned responses and browser SpeechSynthesis.)*
 
