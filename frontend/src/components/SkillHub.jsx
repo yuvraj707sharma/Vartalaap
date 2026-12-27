@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, Sparkles, Square, Trash2, Volume2 } from 'lucide-react';
-import { ALL_LANGUAGES, JAIPUR_LOCATIONS, TOPIC_MODULES, findLanguage } from '../scene/locations';
+import { Crown, MapPin, Mic, Sparkles, Square, Trash2, Users, Volume2 } from 'lucide-react';
+import { ALL_LANGUAGES, JAIPUR_LOCATIONS, POPULAR_CITIES, TOPIC_MODULES, findLanguage, getRankInfo } from '../scene/locations';
 import { startWavSampleRecorder } from '../utils/wavRecorder';
 import { playVoice, unlockVoiceAudio } from '../utils/voice';
+import { claimLocalAccount } from '../utils/playgroundClient';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
 export default function SkillHub({
   profile,
   onOpenJaipur,
+  onOpenPlayground,
   onSelectTopicModule,
   onOpenProfile,
   onOpenLeitner,
@@ -17,6 +19,7 @@ export default function SkillHub({
   const nativeObj = findLanguage(profile?.nativeLang, 'hi-IN');
   const targetObj = findLanguage(profile?.targetLang, 'en-IN');
   const completedJaipur = JAIPUR_LOCATIONS.filter((l) => profile?.completedIds?.includes(l.id)).length;
+  const rank = getRankInfo(profile?.xp || profile?.points || 0);
 
   const publicSpeaking = TOPIC_MODULES.find((m) => m.id === 'public_speaking');
   const debate = TOPIC_MODULES.find((m) => m.id === 'debate');
@@ -26,24 +29,39 @@ export default function SkillHub({
     <section className="skill-hub" aria-label="Vartalaap Skill Gym">
       <header className="skill-hub__hero">
         <div className="skill-hub__greeting-block">
-          <span className="eyebrow">Vartalaap 2.0 · Live Voice Gym</span>
+          <span className="eyebrow">
+            {rank.current.badge} {rank.current.name} · {profile?.city || 'Jaipur'}
+          </span>
           <h1>Hey {profile?.name || 'Learner'}, what do you want to level up today?</h1>
           <p>
             Speaking <strong>{targetObj.name}</strong> with live rescue in <strong>{nativeObj.name}</strong>. Pick a
             live room below — zero scripts, real pushback.
           </p>
+          <div className="rank-progress-strip" aria-label={`Rank progress: ${rank.xp} XP`}>
+            <div className="rank-progress-strip__labels">
+              <span>
+                <strong>{rank.xp} XP</strong> · GD {profile?.gdPoints || 0} pts
+              </span>
+              <span>
+                {rank.next ? `${rank.xpToNext} XP to ${rank.next.badge} ${rank.next.name}` : 'Max Rank Reached!'}
+              </span>
+            </div>
+            <div className="rank-progress-strip__track">
+              <div className="rank-progress-strip__fill" style={{ width: `${rank.progressPct}%` }} />
+            </div>
+          </div>
         </div>
 
         <button
           type="button"
           className="lang-pair-btn"
           onClick={onOpenProfile}
-          title="Change your comfort or practice language"
+          title="Change your city, comfort or practice language"
         >
           <span className="lang-pair-btn__pair">
             {nativeObj.short} → {targetObj.short}
           </span>
-          <span className="lang-pair-btn__edit">Edit languages</span>
+          <span className="lang-pair-btn__edit">{profile?.city || 'Jaipur'} · Edit</span>
         </button>
       </header>
 
@@ -74,7 +92,7 @@ export default function SkillHub({
             </p>
           </div>
           <div className="bento-card__thumb">
-            <img src="/scenes/city-map.svg" alt="Isometric 3D map of Jaipur practice spots" loading="eager" />
+            <img src="/scenes/city-map.webp" alt="Isometric 3D map of Jaipur practice spots" loading="eager" />
           </div>
           <span className="bento-card__cta">Explore City Map →</span>
         </button>
@@ -129,6 +147,29 @@ export default function SkillHub({
             <span className="bento-card__cta">Ask Buddy Golu →</span>
           </button>
         )}
+
+        <button
+          type="button"
+          className="bento-card bento-card--playground"
+          onClick={onOpenPlayground}
+        >
+          <div className="bento-card__meta">
+            <span className="bento-pill bento-pill--amber">
+              <Users size={12} /> {profile?.city || 'Jaipur'} Live GD Bubbles
+            </span>
+            <span className="bento-progress">
+              <Crown size={13} /> Townhall
+            </span>
+          </div>
+          <div className="bento-card__body">
+            <h2>City Playground &amp; Townhall</h2>
+            <p>
+              Jump into glowing GD rooms in <strong>{profile?.city || 'Jaipur'}</strong> with AI roommates, real-time
+              host flag-word guard, AI Judge scoring &amp; the City Hall of Fame.
+            </p>
+          </div>
+          <span className="bento-card__cta">Enter City Playground →</span>
+        </button>
       </div>
     </section>
   );
@@ -137,11 +178,17 @@ export default function SkillHub({
 export function ProfilePanel({ profile, onUpdateProfile, onResetOnboarding }) {
   const nativeObj = findLanguage(profile?.nativeLang, 'hi-IN');
   const targetObj = findLanguage(profile?.targetLang, 'en-IN');
+  const rank = getRankInfo(profile?.xp || profile?.points || 0);
 
   const [isRecordingClone, setIsRecordingClone] = useState(false);
   const [cloneSeconds, setCloneSeconds] = useState(0);
   const [isUploadingClone, setIsUploadingClone] = useState(false);
   const [cloneStatus, setCloneStatus] = useState('');
+  const [claimEmail, setClaimEmail] = useState(profile?.accountEmail || '');
+  const [claimMessage, setClaimMessage] = useState('');
+  const [customCityInput, setCustomCityInput] = useState(
+    POPULAR_CITIES.includes(profile?.city) ? '' : profile?.city || ''
+  );
   const wavRecRef = useRef(null);
   const timerRef = useRef(null);
 
@@ -244,8 +291,14 @@ export function ProfilePanel({ profile, onUpdateProfile, onResetOnboarding }) {
 
         <div className="profile-stats-row">
           <div className="profile-stat">
-            <strong>{profile?.points || 0}</strong>
-            <span>Skill Points</span>
+            <strong>
+              {rank.current.badge} {rank.xp}
+            </strong>
+            <span>{rank.current.name} (XP)</span>
+          </div>
+          <div className="profile-stat">
+            <strong>{profile?.gdPoints || 0}</strong>
+            <span>Townhall GD Pts</span>
           </div>
           <div className="profile-stat">
             <strong>{profile?.completedIds?.length || 0}</strong>
@@ -254,6 +307,16 @@ export function ProfilePanel({ profile, onUpdateProfile, onResetOnboarding }) {
           <div className="profile-stat">
             <strong>{profile?.savedPhrases?.length || 0}</strong>
             <span>Saved Phrases</span>
+          </div>
+        </div>
+
+        <div className="rank-progress-strip" style={{ marginBottom: '18px' }}>
+          <div className="rank-progress-strip__labels">
+            <span>Rank Progress</span>
+            <span>{rank.next ? `${rank.xpToNext} XP to ${rank.next.badge} ${rank.next.name}` : 'Top Rank Unlocked'}</span>
+          </div>
+          <div className="rank-progress-strip__track">
+            <div className="rank-progress-strip__fill" style={{ width: `${rank.progressPct}%` }} />
           </div>
         </div>
 
@@ -269,6 +332,77 @@ export function ProfilePanel({ profile, onUpdateProfile, onResetOnboarding }) {
             maxLength={32}
             onChange={(e) => onUpdateProfile({ name: e.target.value })}
           />
+        </div>
+
+        <div className="profile-field-group">
+          <span className="field-label">
+            <MapPin size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
+            Your City ({profile?.city || 'Jaipur'})
+          </span>
+          <div className="city-chip-grid">
+            {POPULAR_CITIES.map((c) => {
+              const active = (profile?.city || 'Jaipur') === c && !customCityInput.trim();
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  className={`city-chip ${active ? 'is-selected' : ''}`}
+                  onClick={() => {
+                    setCustomCityInput('');
+                    onUpdateProfile({ city: c });
+                  }}
+                >
+                  {c}
+                </button>
+              );
+            })}
+          </div>
+          <input
+            type="text"
+            className="v-input"
+            style={{ marginTop: '8px' }}
+            placeholder="Or enter a custom city..."
+            maxLength={32}
+            value={customCityInput}
+            onChange={(e) => {
+              setCustomCityInput(e.target.value);
+              if (e.target.value.trim()) {
+                onUpdateProfile({ city: e.target.value.trim() });
+              }
+            }}
+          />
+        </div>
+
+        <div className="profile-field-group">
+          <label className="field-label" htmlFor="profile-claim-email">
+            Save Townhall Rank (Optional Email Link — Guest-First, Zero Password Needed)
+          </label>
+          <div className="claim-account-row">
+            <input
+              id="profile-claim-email"
+              type="email"
+              className="v-input"
+              placeholder="you@example.com"
+              value={claimEmail}
+              onChange={(e) => setClaimEmail(e.target.value)}
+            />
+            <button
+              type="button"
+              className="ghost-btn"
+              onClick={async () => {
+                try {
+                  const res = await claimLocalAccount(API_BASE, profile, claimEmail);
+                  onUpdateProfile({ accountEmail: res.email });
+                  setClaimMessage(`Linked Townhall badge to ${res.email}`);
+                } catch (err) {
+                  setClaimMessage(err?.message || 'Enter a valid email');
+                }
+              }}
+            >
+              {profile?.accountEmail ? 'Update Email' : 'Save Rank'}
+            </button>
+          </div>
+          {claimMessage && <small className="claim-status-text">{claimMessage}</small>}
         </div>
 
         <div className="profile-field-group">

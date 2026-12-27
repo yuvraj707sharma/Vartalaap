@@ -7,11 +7,14 @@ import {
   RotateCcw,
   Trophy,
   User,
+  Users,
 } from 'lucide-react';
 import OnboardingFlow from './components/OnboardingFlow.jsx';
 import SkillHub, { ProfilePanel } from './components/SkillHub.jsx';
 import TopicPickerModal from './components/TopicPickerModal.jsx';
 import CityMapStage from './components/CityMapStage.jsx';
+import CityPlayground from './components/CityPlayground.jsx';
+import GDBubbleRoom from './components/GDBubbleRoom.jsx';
 import AnimatedGuideOverlay from './components/AnimatedGuideOverlay.jsx';
 import ConversationScene from './components/ConversationScene.jsx';
 import SavedPhrasesModal from './components/SavedPhrasesModal.jsx';
@@ -35,11 +38,16 @@ function loadProfile() {
       const parsed = JSON.parse(raw);
       return {
         name: parsed.name || '',
+        city: parsed.city || 'Jaipur',
         nativeLang: parsed.nativeLang || parsed.coachLang || 'hi-IN',
         targetLang: parsed.targetLang || 'en-IN',
         coachLang: parsed.nativeLang || parsed.coachLang || 'hi-IN',
         onboarded: Boolean(parsed.onboarded),
         points: parsed.points || 0,
+        xp: parsed.xp ?? (parsed.points || 0) * 25,
+        gdPoints: parsed.gdPoints || 0,
+        sceneStars: parsed.sceneStars || {},
+        accountEmail: parsed.accountEmail || '',
         completedIds: Array.isArray(parsed.completedIds) ? parsed.completedIds : [],
         savedPhrases: Array.isArray(parsed.savedPhrases) ? parsed.savedPhrases : [],
         seenGuide: Boolean(parsed.seenGuide),
@@ -69,11 +77,16 @@ function loadProfile() {
   }
   return {
     name: '',
+    city: 'Jaipur',
     nativeLang: 'hi-IN',
     targetLang: 'en-IN',
     coachLang: 'hi-IN',
     onboarded: false,
     points: 0,
+    xp: 0,
+    gdPoints: 0,
+    sceneStars: {},
+    accountEmail: '',
     completedIds: [],
     savedPhrases: [],
     seenGuide: false,
@@ -84,7 +97,8 @@ function loadProfile() {
 
 export default function App() {
   const [profile, setProfile] = useState(loadProfile);
-  const [activeView, setActiveView] = useState('hub'); // 'hub' | 'jaipur' | 'profile'
+  const [activeView, setActiveView] = useState('hub'); // 'hub' | 'jaipur' | 'playground' | 'profile'
+  const [activeBubble, setActiveBubble] = useState(null);
   const [topicModule, setTopicModule] = useState(null);
   const [showGuide, setShowGuide] = useState(false);
   const [showSavedModal, setShowSavedModal] = useState(false);
@@ -153,6 +167,7 @@ export default function App() {
     setProfile((prev) => ({
       ...prev,
       name: data.name,
+      city: data.city || prev.city || 'Jaipur',
       nativeLang: data.nativeLang,
       targetLang: data.targetLang,
       coachLang: data.nativeLang,
@@ -190,16 +205,30 @@ export default function App() {
     handleOpenLocation(mod, brief);
   };
 
-  const handleCompleteLocation = useCallback((locId, taskText) => {
+  const handleCompleteLocation = useCallback((locId, taskText, earnedXp = 25, stars = 1) => {
     if (taskText) setLatestRealLifeTask(taskText);
     setProfile((prev) => {
       const alreadyDone = prev.completedIds.includes(locId);
+      const prevStars = Number(prev.sceneStars?.[locId] || 0);
       return {
         ...prev,
         points: alreadyDone ? prev.points : prev.points + 1,
+        xp: (prev.xp || 0) + Number(earnedXp || 25),
+        sceneStars: {
+          ...(prev.sceneStars || {}),
+          [locId]: Math.max(prevStars, Number(stars || 1)),
+        },
         completedIds: alreadyDone ? prev.completedIds : [...prev.completedIds, locId],
       };
     });
+  }, []);
+
+  const handleAwardPlaygroundPoints = useCallback((deltaGd = 0, deltaXp = 0) => {
+    setProfile((prev) => ({
+      ...prev,
+      gdPoints: (prev.gdPoints || 0) + Number(deltaGd || 0),
+      xp: (prev.xp || 0) + Number(deltaXp || 0),
+    }));
   }, []);
 
   const handleSavePhrase = useCallback((phrase) => {
@@ -327,6 +356,18 @@ export default function App() {
 
           <button
             type="button"
+            className={`rail-nav-btn ${activeView === 'playground' && !showSavedModal ? 'is-active' : ''}`}
+            onClick={() => {
+              setShowSavedModal(false);
+              setActiveView('playground');
+            }}
+          >
+            <Users size={18} />
+            <span>City Playground</span>
+          </button>
+
+          <button
+            type="button"
             className={`rail-nav-btn ${showSavedModal ? 'is-active' : ''}`}
             onClick={() => setShowSavedModal(true)}
           >
@@ -433,10 +474,22 @@ export default function App() {
             <SkillHub
               profile={profile}
               onOpenJaipur={handleOpenJaipur}
+              onOpenPlayground={() => setActiveView('playground')}
               onSelectTopicModule={(mod) => setTopicModule(mod)}
               onOpenProfile={() => setActiveView('profile')}
               onOpenLeitner={() => setShowSavedModal(true)}
               dueReviewCount={dueCount}
+            />
+          )}
+
+          {activeView === 'playground' && (
+            <CityPlayground
+              profile={profile}
+              onJoinBubble={(b) => {
+                unlockVoiceAudio();
+                setActiveBubble(b);
+              }}
+              onUpdateProfile={handleUpdateProfile}
             />
           )}
 
@@ -469,6 +522,18 @@ export default function App() {
           >
             <Home size={18} />
             <span>Home</span>
+          </button>
+
+          <button
+            type="button"
+            className={`bottom-nav-btn ${activeView === 'playground' && !showSavedModal ? 'is-active' : ''}`}
+            onClick={() => {
+              setShowSavedModal(false);
+              setActiveView('playground');
+            }}
+          >
+            <Users size={18} />
+            <span>Playground</span>
           </button>
 
           <button
@@ -533,6 +598,15 @@ export default function App() {
           onAutoCapturePhrase={handleAutoCapturePhrase}
           onBack={handleBackToShell}
           onComplete={handleCompleteLocation}
+        />
+      )}
+
+      {activeBubble && (
+        <GDBubbleRoom
+          bubble={activeBubble}
+          profile={profile}
+          onAwardPoints={handleAwardPlaygroundPoints}
+          onBack={() => setActiveBubble(null)}
         />
       )}
 

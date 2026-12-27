@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import { ALL_LANGUAGES, findLanguage } from '../scene/locations';
+import { ALL_LANGUAGES, POPULAR_CITIES, findLanguage } from '../scene/locations';
 
 export default function OnboardingFlow({ initialProfile, onComplete }) {
   const [step, setStep] = useState(1);
   const [name, setName] = useState(initialProfile?.name || '');
+  const [city, setCity] = useState(initialProfile?.city || 'Jaipur');
+  const [customCity, setCustomCity] = useState('');
   const [nativeLang, setNativeLang] = useState(initialProfile?.nativeLang || 'hi-IN');
   const [targetLang, setTargetLang] = useState(initialProfile?.targetLang || 'en-IN');
 
   const nativeObj = findLanguage(nativeLang, 'hi-IN');
   const targetObj = findLanguage(targetLang, 'en-IN');
+  const resolvedCity = (customCity.trim() || city || 'Jaipur').slice(0, 32);
 
   const handleNext = (e) => {
     e?.preventDefault();
@@ -26,6 +29,7 @@ export default function OnboardingFlow({ initialProfile, onComplete }) {
     }
     onComplete({
       name: name.trim() || 'Learner',
+      city: resolvedCity,
       nativeLang,
       targetLang,
       onboarded: true,
@@ -69,9 +73,42 @@ export default function OnboardingFlow({ initialProfile, onComplete }) {
               maxLength={32}
               autoFocus
             />
+            <label className="field-label" htmlFor="onboarding-custom-city" style={{ marginTop: '14px' }}>
+              Your City (for Townhall &amp; Live City Bubbles)
+            </label>
+            <div className="city-chip-grid" role="radiogroup" aria-label="Select your city">
+              {POPULAR_CITIES.map((c) => {
+                const active = !customCity.trim() && city === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`city-chip ${active ? 'is-selected' : ''}`}
+                    onClick={() => {
+                      setCity(c);
+                      setCustomCity('');
+                    }}
+                  >
+                    {c}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              id="onboarding-custom-city"
+              type="text"
+              className="v-input"
+              placeholder="Or type another city (e.g. Indore, Surat)..."
+              value={customCity}
+              onChange={(e) => setCustomCity(e.target.value)}
+              maxLength={32}
+              style={{ marginTop: '8px' }}
+            />
             <div className="onboarding-actions">
               <button type="submit" className="primary-btn onboarding-next-btn">
-                Continue →
+                Continue ({resolvedCity}) →
               </button>
             </div>
           </form>
