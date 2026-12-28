@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Briefcase, Check, Coffee, Sparkles, Trees } from 'lucide-react';
-import { JAIPUR_LOCATIONS } from '../scene/locations.js';
+import { ArrowLeft, Briefcase, Check, Coffee, MapPin, Sparkles, Trees } from 'lucide-react';
+import { JAIPUR_LOCATIONS, advanceCityImageFallback, getCityMapMeta } from '../scene/locations.js';
 
 const PIN_ICONS = {
   cafe: Coffee,
@@ -8,10 +8,11 @@ const PIN_ICONS = {
   park: Trees,
 };
 
-export default function CityMapStage({ completedIds, onOpenLocation, onBackToHub }) {
+export default function CityMapStage({ city = 'Jaipur', completedIds, onOpenLocation, onBackToHub }) {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [zoomTarget, setZoomTarget] = useState(null);
   const viewportRef = useRef(null);
+  const cityMeta = getCityMapMeta(city);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -57,7 +58,10 @@ export default function CityMapStage({ completedIds, onOpenLocation, onBackToHub
             <span>All Skills</span>
           </button>
         )}
-        <span className="map-subbar__hint">Drag map or pick a room below</span>
+        <span className="map-subbar__hint">
+          <MapPin size={13} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
+          {cityMeta.city} Map · Drag map or pick a room below
+        </span>
       </div>
 
       <div
@@ -74,10 +78,12 @@ export default function CityMapStage({ completedIds, onOpenLocation, onBackToHub
           }}
         >
           <img
-            src="/scenes/city-map.webp"
-            alt="Jaipur Isometric City Map"
+            key={cityMeta.slug}
+            src={cityMeta.primarySrc}
+            alt={`${cityMeta.city} Isometric City Map`}
             className="svg-map-artwork"
             draggable={false}
+            onError={(e) => advanceCityImageFallback(e.currentTarget, cityMeta.candidates)}
           />
 
           {/* Replace baked-in chat icon with the Vartalaap logo */}
@@ -142,7 +148,7 @@ export default function CityMapStage({ completedIds, onOpenLocation, onBackToHub
       </div>
 
       {/* Bottom Quick-Launch Scenario Dock (accessible on desktop & 390px mobile) */}
-      <nav className="map-scene-dock" aria-label="Jaipur speaking scenes">
+      <nav className="map-scene-dock" aria-label={`${cityMeta.city} speaking scenes`}>
         {JAIPUR_LOCATIONS.map((loc) => {
           const Icon = PIN_ICONS[loc.id] || Sparkles;
           const isDone = completedIds.includes(loc.id);

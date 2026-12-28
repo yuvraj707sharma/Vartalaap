@@ -145,7 +145,7 @@ export default function App() {
     if (!profile.onboarded || activeView !== 'jaipur') return undefined;
     const timer = setTimeout(() => {
       JAIPUR_LOCATIONS.forEach((loc) => {
-        const scenario = createSessionScenario(loc, targetLang);
+        const scenario = createSessionScenario(loc, targetLang, null, profile?.name || '', profile?.city || 'Jaipur');
         const firstLine = scenario.greeting;
         if (firstLine) {
           prefetchVoice({
@@ -160,7 +160,7 @@ export default function App() {
       });
     }, 350);
     return () => clearTimeout(timer);
-  }, [profile.onboarded, activeView, targetLang, nativeLang]);
+  }, [profile.onboarded, activeView, targetLang, nativeLang, profile?.name, profile?.city]);
 
   const handleCompleteOnboarding = (data) => {
     unlockVoiceAudio();
@@ -195,9 +195,9 @@ export default function App() {
   const handleOpenLocation = useCallback(
     (loc, brief = null) => {
       unlockVoiceAudio();
-      setActiveLocation(createSessionScenario(loc, targetLang, brief, profile?.name || ''));
+      setActiveLocation(createSessionScenario(loc, targetLang, brief, profile?.name || '', profile?.city || 'Jaipur'));
     },
-    [targetLang, profile?.name]
+    [targetLang, profile?.name, profile?.city]
   );
 
   const handleLaunchTopicBrief = (mod, brief) => {
@@ -351,7 +351,7 @@ export default function App() {
             }}
           >
             <Compass size={18} />
-            <span>Jaipur Map</span>
+            <span>{profile?.city || 'Jaipur'} Map</span>
           </button>
 
           <button
@@ -495,6 +495,7 @@ export default function App() {
 
           {activeView === 'jaipur' && (
             <CityMapStage
+              city={profile?.city || 'Jaipur'}
               completedIds={profile.completedIds}
               onOpenLocation={handleOpenLocation}
               onBackToHub={() => setActiveView('hub')}
@@ -570,7 +571,7 @@ export default function App() {
 
       {showGuide && (
         <AnimatedGuideOverlay
-          skillLabel="Everyday Situations & Jaipur Map"
+          skillLabel={`Everyday Situations & ${profile?.city || 'Jaipur'} Map`}
           isStudioCity={false}
           onFinish={handleFinishGuide}
         />

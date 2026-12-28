@@ -58,6 +58,23 @@ function formatTimer(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function renderDiffWords(beforeText = '', afterText = '') {
+  const a = beforeText.trim().split(/\s+/).filter(Boolean);
+  const b = afterText.trim().split(/\s+/).filter(Boolean);
+  const aLower = new Set(a.map((w) => w.toLowerCase().replace(/[^a-z0-9\u0900-\u0d7f]/g, '')));
+  const bLower = new Set(b.map((w) => w.toLowerCase().replace(/[^a-z0-9\u0900-\u0d7f]/g, '')));
+  return {
+    beforeTokens: a.map((w) => ({
+      word: w,
+      changed: !bLower.has(w.toLowerCase().replace(/[^a-z0-9\u0900-\u0d7f]/g, '')),
+    })),
+    afterTokens: b.map((w) => ({
+      word: w,
+      changed: !aLower.has(w.toLowerCase().replace(/[^a-z0-9\u0900-\u0d7f]/g, '')),
+    })),
+  };
+}
+
 export default function ConversationScene({
   location,
   profile,
@@ -103,6 +120,7 @@ export default function ConversationScene({
   const [helpLevel, setHelpLevel] = useState(0);
   const [mustRepeatSolo, setMustRepeatSolo] = useState(false);
   const [rehearsalTarget, setRehearsalTarget] = useState('');
+  const [rehearsalAttempts, setRehearsalAttempts] = useState(0);
   const rehearsalTargetRef = useRef('');
   rehearsalTargetRef.current = rehearsalTarget;
   const [coachPraiseMsg, setCoachPraiseMsg] = useState('');
@@ -404,12 +422,15 @@ export default function ConversationScene({
         setMustRepeatSolo(false);
         setHelpLevel(data.nextHelpLevel ?? 2);
         const targetLine = data.rehearsalTarget || data.suggestedEnglish || '';
+        const isRetry = Boolean(data.rehearsalActive && !data.rehearsalPassed && rehearsalTargetRef.current);
+        setRehearsalAttempts((prev) => (isRetry ? prev + 1 : 0));
         setRehearsalTarget(targetLine);
         setTutorPopup({
           tutorHindi: data.tutorHindi,
           suggestedEnglish: data.suggestedEnglish,
           wordByWord: data.wordByWord || [],
-          rehearsalRetry: Boolean(data.rehearsalActive && !data.rehearsalPassed && rehearsalTargetRef.current),
+          wordStatus: data.wordStatus || [],
+          rehearsalRetry: isRetry,
         });
         setStatusNote(`Practicing with ${coachSpec.name} Coach — hold Mic & repeat word by word!`);
         if (data.suggestedEnglish && onAutoCapturePhrase) {
@@ -432,6 +453,7 @@ export default function ConversationScene({
         setHintText('');
         setTutorPopup(null);
         setRehearsalTarget('');
+        setRehearsalAttempts(0);
         setMustRepeatSolo(true);
         setHelpLevel(0);
         setCoachPraiseMsg(data.tutorHindi || 'Great job! Now say it directly to them on your own!');
@@ -443,6 +465,7 @@ export default function ConversationScene({
         setHintText('');
         setTutorPopup(null);
         setRehearsalTarget('');
+        setRehearsalAttempts(0);
         setCoachPraiseMsg('');
         setMustRepeatSolo(false);
         setHelpLevel(0);
@@ -615,6 +638,7 @@ export default function ConversationScene({
           body: JSON.stringify({
             sceneId: location.id,
             userName: profile?.name || '',
+            userCity: profile?.city || location.city || 'Jaipur',
             goal: activeGoal,
             history: updatedHistory,
             userText: cleaned,
@@ -625,6 +649,7 @@ export default function ConversationScene({
             helpLevel: overrideHelpLevel,
             mustRepeatSolo,
             rehearsalTarget: finishSession ? '' : rehearsalTarget,
+            rehearsalAttempts: finishSession ? 0 : rehearsalAttempts,
             twistPrompt: activeTwist,
             sessionSeed: location.sessionSeed,
             includeAudio: true,
@@ -666,6 +691,7 @@ export default function ConversationScene({
       messages,
       mustRepeatSolo,
       profile?.name,
+      rehearsalAttempts,
       rehearsalTarget,
       step,
     ]
@@ -691,6 +717,7 @@ export default function ConversationScene({
           JSON.stringify({
             sceneId: location.id,
             userName: profile?.name || '',
+            userCity: profile?.city || location.city || 'Jaipur',
             goal: activeGoal,
             history: messages,
             fallbackTranscript: fallbackTranscript.trim(),
@@ -700,6 +727,7 @@ export default function ConversationScene({
             helpLevel,
             mustRepeatSolo,
             rehearsalTarget,
+            rehearsalAttempts,
             twistPrompt: activeTwist,
             sessionSeed: location.sessionSeed,
             includeAudio: true,
@@ -750,6 +778,7 @@ export default function ConversationScene({
       messages,
       mustRepeatSolo,
       profile?.name,
+      rehearsalAttempts,
       rehearsalTarget,
       step,
     ]
@@ -959,6 +988,7 @@ export default function ConversationScene({
       const sent = rtClientRef.current?.finishTurn({
         sceneId: location.id,
         userName: profile?.name || '',
+        userCity: profile?.city || location.city || 'Jaipur',
         goal: activeGoal,
         history: messages,
         fallbackTranscript: fallback,
@@ -968,6 +998,7 @@ export default function ConversationScene({
         helpLevel,
         mustRepeatSolo,
         rehearsalTarget,
+        rehearsalAttempts,
         twistPrompt: activeTwist,
         sessionSeed: location.sessionSeed,
         coachLang: effectiveNativeLang,
@@ -1007,6 +1038,9 @@ export default function ConversationScene({
     location.sessionSeed,
     messages,
     mustRepeatSolo,
+    profile?.name,
+    rehearsalAttempts,
+    rehearsalTarget,
     step,
   ]);
 
@@ -1070,6 +1104,7 @@ export default function ConversationScene({
     if (isThinking || completed) return;
     unlockVoiceAudio();
     setRehearsalTarget('');
+    setRehearsalAttempts(0);
     submitTurn('', 3200, 0);
   };
 
@@ -1077,12 +1112,14 @@ export default function ConversationScene({
     if (isThinking || completed) return;
     unlockVoiceAudio();
     setRehearsalTarget('');
+    setRehearsalAttempts(0);
     submitTurn('', 3200, 1);
   };
 
   const handlePracticeSolo = () => {
     setTutorPopup(null);
     setRehearsalTarget('');
+    setRehearsalAttempts(0);
     setMustRepeatSolo(true);
     setStatusNote('Now say it yourself directly to them! Hold Mic or Space.');
   };
@@ -1550,6 +1587,20 @@ export default function ConversationScene({
                       </button>
                     </div>
 
+                    {tutorPopup.wordStatus?.length > 0 && (
+                      <div className="word-check-strip" aria-label="Word clarity check">
+                        {tutorPopup.wordStatus.map((wc, idx) => (
+                          <span
+                            key={idx}
+                            className={`word-check-pill ${wc.status === 'clear' ? 'is-clear' : 'is-missed'}`}
+                          >
+                            {wc.status === 'clear' ? '✓ ' : '↻ '}
+                            {wc.word}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
                     {tutorPopup.wordByWord?.length > 0 && (
                       <div className="word-chips">
                         {tutorPopup.wordByWord.map((w, i) => (
@@ -1729,23 +1780,38 @@ export default function ConversationScene({
                       </div>
                     )}
 
-                    {(reportCard.beforeLine || reportCard.afterLine) && (
-                      <div className="report-diff">
-                        <label>Before → After Upgrade</label>
-                        {reportCard.beforeLine && (
-                          <div className="report-diff__before">
-                            <span>You said</span>
-                            <p>{reportCard.beforeLine}</p>
-                          </div>
-                        )}
-                        {reportCard.afterLine && (
-                          <div className="report-diff__after">
-                            <span>Polished</span>
-                            <p>{reportCard.afterLine}</p>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                    {(reportCard.beforeLine || reportCard.afterLine) && (() => {
+                      const diff = renderDiffWords(reportCard.beforeLine, reportCard.afterLine);
+                      return (
+                        <div className="report-diff">
+                          <label>Before → After Upgrade</label>
+                          {reportCard.beforeLine && (
+                            <div className="report-diff__before">
+                              <span>You said</span>
+                              <p>
+                                {diff.beforeTokens.map((t, i) => (
+                                  <span key={i} className={t.changed ? 'diff-word-del' : undefined}>
+                                    {t.word}{' '}
+                                  </span>
+                                ))}
+                              </p>
+                            </div>
+                          )}
+                          {reportCard.afterLine && (
+                            <div className="report-diff__after">
+                              <span>Polished</span>
+                              <p>
+                                {diff.afterTokens.map((t, i) => (
+                                  <span key={i} className={t.changed ? 'diff-word-add' : undefined}>
+                                    {t.word}{' '}
+                                  </span>
+                                ))}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {reportCard.difficultSentences?.length > 0 && (
                       <div className="report-sentences">

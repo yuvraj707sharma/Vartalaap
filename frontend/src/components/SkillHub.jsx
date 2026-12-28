@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Crown, MapPin, Mic, Sparkles, Square, Trash2, Users, Volume2 } from 'lucide-react';
-import { ALL_LANGUAGES, JAIPUR_LOCATIONS, POPULAR_CITIES, TOPIC_MODULES, findLanguage, getRankInfo } from '../scene/locations';
+import { ALL_LANGUAGES, JAIPUR_LOCATIONS, POPULAR_CITIES, TOPIC_MODULES, advanceCityImageFallback, findLanguage, getCityMapMeta, getRankInfo } from '../scene/locations';
 import { startWavSampleRecorder } from '../utils/wavRecorder';
 import { playVoice, unlockVoiceAudio } from '../utils/voice';
 import { claimLocalAccount } from '../utils/playgroundClient';
@@ -20,6 +20,7 @@ export default function SkillHub({
   const targetObj = findLanguage(profile?.targetLang, 'en-IN');
   const completedJaipur = JAIPUR_LOCATIONS.filter((l) => profile?.completedIds?.includes(l.id)).length;
   const rank = getRankInfo(profile?.xp || profile?.points || 0);
+  const cityMeta = getCityMapMeta(profile?.city || 'Jaipur');
 
   const publicSpeaking = TOPIC_MODULES.find((m) => m.id === 'public_speaking');
   const debate = TOPIC_MODULES.find((m) => m.id === 'debate');
@@ -81,20 +82,26 @@ export default function SkillHub({
           onClick={onOpenJaipur}
         >
           <div className="bento-card__meta">
-            <span className="bento-pill bento-pill--terracotta">Jaipur 3D Map · 3 Scenes</span>
+            <span className="bento-pill bento-pill--terracotta">{cityMeta.city} 3D Map · 3 Scenes</span>
             <span className="bento-progress">{completedJaipur}/{JAIPUR_LOCATIONS.length} done</span>
           </div>
           <div className="bento-card__body">
-            <h2>Everyday Situations</h2>
+            <h2>Everyday Situations ({cityMeta.city})</h2>
             <p>
-              Step into the <strong>Chai &amp; Café</strong>, <strong>IT Office</strong>, or <strong>City Park</strong>{' '}
-              in interactive 3D and handle unexpected real-world twists in {targetObj.name}.
+              Step into <strong>{cityMeta.flavor.cafe}</strong>, <strong>{cityMeta.flavor.office}</strong>, or{' '}
+              <strong>{cityMeta.flavor.park}</strong> and handle unexpected real-world twists in {targetObj.name}.
             </p>
           </div>
           <div className="bento-card__thumb">
-            <img src="/scenes/city-map.webp" alt="Isometric 3D map of Jaipur practice spots" loading="eager" />
+            <img
+              key={cityMeta.slug}
+              src={cityMeta.primarySrc}
+              alt={`Isometric 3D map of ${cityMeta.city} practice spots`}
+              loading="eager"
+              onError={(e) => advanceCityImageFallback(e.currentTarget, cityMeta.candidates)}
+            />
           </div>
-          <span className="bento-card__cta">Explore City Map →</span>
+          <span className="bento-card__cta">Explore {cityMeta.city} Map →</span>
         </button>
 
         {publicSpeaking && (

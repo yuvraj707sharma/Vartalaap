@@ -155,27 +155,81 @@ const LOCALIZED_GREETING_PREFIX = {
   'od-IN': 'ନମସ୍କାର! ଆସନ୍ତୁ ଆରମ୍ଭ କରିବା:',
 };
 
-export function createSessionScenario(loc, targetLang = 'en-IN', brief = null, userName = '') {
+const CITY_LOCAL_FLAVOR = {
+  jaipur: { cafe: 'Jaipur Chai & Café', park: 'Central Park Jaipur', office: 'Jaipur IT Park' },
+  chennai: { cafe: 'Chennai Filter Coffee & Café', park: 'Semmozhi Park Chennai', office: 'OMR IT Corridor' },
+  bengaluru: { cafe: 'Indiranagar Chai & Café', park: 'Cubbon Park', office: 'Bengaluru Tech Park' },
+  'delhi-ncr': { cafe: 'CP Chai & Café', park: 'Lodhi Garden', office: 'Cyber Hub IT Office' },
+  mumbai: { cafe: 'Bandra Chai & Café', park: 'Shivaji Park', office: 'BKC Tech Office' },
+  pune: { cafe: 'FC Road Chai & Café', park: 'Saras Baug Park', office: 'Hinjewadi IT Park' },
+  hyderabad: { cafe: 'Jubilee Hills Chai & Café', park: 'KBR National Park', office: 'HITEC City Office' },
+  kolkata: { cafe: 'Park Street Chai & Café', park: 'Maidan Park', office: 'Salt Lake Sector V' },
+  ahmedabad: { cafe: 'CG Road Chai & Café', park: 'Riverfront Park', office: 'SG Highway IT Office' },
+};
+
+// Add per-city custom map artwork paths here as new SVG/WebP city maps are added to frontend/public/scenes/
+export const CITY_MAP_FILES = {
+  jaipur: '/scenes/city-map.webp',
+};
+
+export function getCityMapMeta(cityInput = 'Jaipur') {
+  const city = (cityInput || 'Jaipur').trim() || 'Jaipur';
+  const slug = city.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'jaipur';
+  const fallbackSrc = '/scenes/city-map.webp';
+  const primarySrc = CITY_MAP_FILES[slug] || fallbackSrc;
+  const candidates = primarySrc === fallbackSrc ? [fallbackSrc] : [primarySrc, fallbackSrc];
+  const flavor = CITY_LOCAL_FLAVOR[slug] || {
+    cafe: `${city} Chai & Café`,
+    park: `${city} City Park`,
+    office: `${city} IT Office`,
+  };
+  return {
+    city,
+    slug,
+    primarySrc: candidates[0],
+    candidates,
+    fallbackSrc,
+    flavor,
+  };
+}
+
+export function advanceCityImageFallback(imgEl, candidates = ['/scenes/city-map.webp']) {
+  if (!imgEl || !Array.isArray(candidates) || candidates.length === 0) return;
+  const idx = Number(imgEl.dataset.fallbackIdx || '0') + 1;
+  if (idx < candidates.length) {
+    imgEl.dataset.fallbackIdx = String(idx);
+    imgEl.src = candidates[idx];
+  }
+}
+
+export function createSessionScenario(loc, targetLang = 'en-IN', brief = null, userName = '', userCity = 'Jaipur') {
   const seed = Date.now() + Math.floor(Math.random() * 10000);
+  const meta = getCityMapMeta(userCity);
   const greetingsPool = loc.greetings || ['Hello! Ready whenever you are — let us begin!'];
   const twistsPool = loc.twists || ['Interesting point — can you give a real-life example?'];
 
   const cleanName = (userName || '').trim();
   let greeting = brief?.openingLine || greetingsPool[seed % greetingsPool.length];
-  if (!brief && cleanName && targetLang === 'en-IN') {
-    greeting = greeting
-      .replace(/^Hello sir!/i, `Hello ${cleanName}!`)
-      .replace(/^Hello!/i, `Hello ${cleanName}!`)
-      .replace(/^Hi there!/i, `Hi ${cleanName}!`)
-      .replace(/^Hi, welcome!/i, `Hi ${cleanName}, welcome!`);
+  if (!brief && targetLang === 'en-IN') {
+    if (loc.id === 'cafe' && meta.city) {
+      greeting = greeting.replace(/Chai & Café/g, meta.flavor.cafe);
+    }
+    if (cleanName) {
+      greeting = greeting
+        .replace(/^Hello sir!/i, `Hello ${cleanName}!`)
+        .replace(/^Hello!/i, `Hello ${cleanName}!`)
+        .replace(/^Hi there!/i, `Hi ${cleanName}!`)
+        .replace(/^Hi, welcome!/i, `Hi ${cleanName}, welcome!`);
+    }
   }
   if (!brief && targetLang && targetLang !== 'en-IN' && LOCALIZED_GREETING_PREFIX[targetLang]) {
     const namePrefix = cleanName ? `${cleanName}, ` : '';
-    greeting = `${LOCALIZED_GREETING_PREFIX[targetLang]} ${namePrefix}${loc.title} — ${loc.goal}`;
+    greeting = `${LOCALIZED_GREETING_PREFIX[targetLang]} ${namePrefix}${loc.title} (${meta.city}) — ${loc.goal}`;
   }
 
   return {
     ...loc,
+    city: meta.city,
     sessionSeed: seed,
     greeting,
     openingPanel: brief?.openingPanel || [],

@@ -148,7 +148,7 @@ func TestVartalaap2MultiTurnAndGrounding(t *testing.T) {
 		t.Fatalf("expected 3-option MCQ in fallbackLearnSkillQuiz, got %+v", quiz)
 	}
 
-	// 6. Human word-by-word Coach rehearsal feedback: wrong retry -> praise -> solo handoff
+	// 6. Human word-by-word Coach rehearsal feedback: wrong retry -> praise -> solo handoff + STT vowel tolerance + 2-try exit
 	wrongRehearsal := localFallbackTurn(TurnRequest{
 		SceneID:         "cafe",
 		UserName:        "Yuvraj",
@@ -158,8 +158,24 @@ func TestVartalaap2MultiTurnAndGrounding(t *testing.T) {
 		NativeLang:      "hi-IN",
 		TargetLang:      "en-IN",
 	})
-	if !wrongRehearsal.RehearsalActive || wrongRehearsal.RehearsalPassed {
-		t.Fatalf("expected partial/wrong attempt to stay in Coach rehearsal, got %+v", wrongRehearsal)
+	if !wrongRehearsal.RehearsalActive || wrongRehearsal.RehearsalPassed || len(wrongRehearsal.WordStatus) == 0 {
+		t.Fatalf("expected partial/wrong attempt to stay in Coach rehearsal with WordStatus pills, got %+v", wrongRehearsal)
+	}
+	if !isFuzzyWordMatch("college", "collage") {
+		t.Fatalf("expected STT vowel tolerance to match college/collage")
+	}
+	twoTryExit := localFallbackTurn(TurnRequest{
+		SceneID:           "cafe",
+		UserName:          "Yuvraj",
+		RehearsalTarget:   "Could I please get a cold coffee with less sugar?",
+		UserText:          "coffee",
+		RehearsalAttempts: 2,
+		Step:              0,
+		NativeLang:        "hi-IN",
+		TargetLang:        "en-IN",
+	})
+	if twoTryExit.Mode != "coach_praise" || !twoTryExit.RehearsalPassed {
+		t.Fatalf("expected 2-try rehearsal cap to move on gracefully, got %+v", twoTryExit)
 	}
 	rightRehearsal := localFallbackTurn(TurnRequest{
 		SceneID:         "cafe",

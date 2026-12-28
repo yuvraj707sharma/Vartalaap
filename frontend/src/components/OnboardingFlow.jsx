@@ -74,7 +74,7 @@ export default function OnboardingFlow({ initialProfile, onComplete }) {
               autoFocus
             />
             <label className="field-label" htmlFor="onboarding-custom-city" style={{ marginTop: '14px' }}>
-              Your City (for Townhall &amp; Live City Bubbles)
+              Your City or State (powers your City Map &amp; Townhall)
             </label>
             <div className="city-chip-grid" role="radiogroup" aria-label="Select your city">
               {POPULAR_CITIES.map((c) => {

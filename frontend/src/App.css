@@ -3671,6 +3671,49 @@ strong.brand-title {
   color: var(--ink-muted);
 }
 
+.word-check-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.word-check-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.word-check-pill.is-clear {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.word-check-pill.is-missed {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+}
+
+.diff-word-del {
+  background: #fee2e2;
+  color: #991b1b;
+  padding: 0 4px;
+  border-radius: 5px;
+  text-decoration: line-through;
+}
+
+.diff-word-add {
+  background: #dcfce7;
+  color: #166534;
+  padding: 0 4px;
+  border-radius: 5px;
+  font-weight: 700;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
