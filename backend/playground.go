@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -56,16 +58,33 @@ type GDBubbleTurnEntry struct {
 	CreatedAt     int64  `json:"createdAt"`
 }
 
-type playgroundStore struct {
-	mu      sync.RWMutex
-	seq     int64
-	users   map[string]PlaygroundUser
-	bubbles map[string]GDBubble
-	turns   map[string][]GDBubbleTurnEntry
-	scores  map[string]map[string]int
+type playgroundSnapshot struct {
+	Users   map[string]PlaygroundUser    `json:"users"`
+	Bubbles map[string]GDBubble          `json:"bubbles"`
+	Turns   map[string][]GDBubbleTurnEntry `json:"turns"`
+	Scores  map[string]map[string]int    `json:"scores"`
 }
 
+type playgroundStore struct {
+	mu           sync.RWMutex
+	seq          int64
+	lastSyncUnix int64
+	users        map[string]PlaygroundUser
+	bubbles      map[string]GDBubble
+	turns        map[string][]GDBubbleTurnEntry
+	scores       map[string]map[string]int
+}
+
+const upstashPlaygroundKey = "vartalaap:playground:v1"
+
 var globalPlayground = newPlaygroundStore()
+
+func playgroundStateFilePath() string {
+	if p := strings.TrimSpace(os.Getenv("PLAYGROUND_STATE_FILE")); p != "" {
+		return p
+	}
+	return filepath.Join(os.TempDir(), "vartalaap_playground_state.json")
+}
 
 func newPlaygroundStore() *playgroundStore {
 	s := &playgroundStore{
@@ -74,21 +93,150 @@ func newPlaygroundStore() *playgroundStore {
 		turns:   make(map[string][]GDBubbleTurnEntry),
 		scores:  make(map[string]map[string]int),
 	}
-	now := time.Now()
-	// Seed realistic peer presence & initial city leaders so cities never look empty on first load
-	seeds := []PlaygroundUser{
-		{GuestID: "seed-jpr-1", Name: "Kavya Sharma", City: "Jaipur", NativeLang: "hi-IN", TargetLang: "en-IN", UsualHour: 20, GDPoints: 245, XP: 410, LastSeenAt: now.Add(-1 * time.Minute)},
-		{GuestID: "seed-jpr-2", Name: "Rohan Verma", City: "Jaipur", NativeLang: "hi-IN", TargetLang: "en-IN", UsualHour: 20, GDPoints: 190, XP: 320, LastSeenAt: now.Add(-2 * time.Minute)},
-		{GuestID: "seed-jpr-3", Name: "Mehak Joshi", City: "Jaipur", NativeLang: "hi-IN", TargetLang: "en-IN", UsualHour: 21, GDPoints: 135, XP: 240, LastSeenAt: now.Add(-2 * time.Hour)},
-		{GuestID: "seed-blr-1", Name: "Ananya Nair", City: "Bengaluru", NativeLang: "ml-IN", TargetLang: "en-IN", UsualHour: 21, GDPoints: 280, XP: 470, LastSeenAt: now.Add(-1 * time.Minute)},
-		{GuestID: "seed-blr-2", Name: "Siddharth Rao", City: "Bengaluru", NativeLang: "kn-IN", TargetLang: "en-IN", UsualHour: 20, GDPoints: 175, XP: 310, LastSeenAt: now.Add(-40 * time.Minute)},
-		{GuestID: "seed-bom-1", Name: "Kabir Mehta", City: "Mumbai", NativeLang: "mr-IN", TargetLang: "en-IN", UsualHour: 19, GDPoints: 215, XP: 360, LastSeenAt: now.Add(-2 * time.Minute)},
-		{GuestID: "seed-del-1", Name: "Niharika Kapoor", City: "Delhi NCR", NativeLang: "pa-IN", TargetLang: "en-IN", UsualHour: 20, GDPoints: 260, XP: 430, LastSeenAt: now.Add(-1 * time.Minute)},
-	}
-	for _, u := range seeds {
-		s.users[u.GuestID] = u
+	if flag.Lookup("test.v") == nil {
+		s.loadSnapshot()
 	}
 	return s
+}
+
+func (s *playgroundStore) exportSnapshotLocked() playgroundSnapshot {
+	return playgroundSnapshot{
+		Users:   s.users,
+		Bubbles: s.bubbles,
+		Turns:   s.turns,
+		Scores:  s.scores,
+	}
+}
+
+func (s *playgroundStore) applySnapshotLocked(snap playgroundSnapshot) {
+	if snap.Users != nil {
+		for k, v := range snap.Users {
+			if prev, ok := s.users[k]; !ok || v.LastSeenAt.After(prev.LastSeenAt) || v.GDPoints > prev.GDPoints {
+				s.users[k] = v
+			}
+		}
+	}
+	if snap.Bubbles != nil {
+		for k, v := range snap.Bubbles {
+			if _, ok := s.bubbles[k]; !ok {
+				s.bubbles[k] = v
+			}
+		}
+	}
+	if snap.Turns != nil {
+		for k, v := range snap.Turns {
+			if len(v) > len(s.turns[k]) {
+				s.turns[k] = v
+			}
+		}
+	}
+	if snap.Scores != nil {
+		for k, v := range snap.Scores {
+			if s.scores[k] == nil {
+				s.scores[k] = make(map[string]int)
+			}
+			for speaker, pts := range v {
+				if pts > s.scores[k][speaker] {
+					s.scores[k][speaker] = pts
+				}
+			}
+		}
+	}
+}
+
+func upstashCredentials() (string, string) {
+	return strings.TrimRight(os.Getenv("UPSTASH_REDIS_REST_URL"), "/"), strings.TrimSpace(os.Getenv("UPSTASH_REDIS_REST_TOKEN"))
+}
+
+func (s *playgroundStore) loadSnapshot() {
+	// 1. Load local JSON snapshot if running on a single persistent host (localhost / VPS / Moto C Plus)
+	if raw, err := os.ReadFile(playgroundStateFilePath()); err == nil && len(raw) > 2 {
+		var snap playgroundSnapshot
+		if json.Unmarshal(raw, &snap) == nil {
+			s.mu.Lock()
+			s.applySnapshotLocked(snap)
+			s.mu.Unlock()
+		}
+	}
+	// 2. Pull shared Upstash Redis snapshot if configured
+	s.pullUpstashIfConfigured(true)
+}
+
+func (s *playgroundStore) pullUpstashIfConfigured(force bool) {
+	if flag.Lookup("test.v") != nil {
+		return
+	}
+	url, tok := upstashCredentials()
+	if url == "" || tok == "" {
+		return
+	}
+	now := time.Now().Unix()
+	last := atomic.LoadInt64(&s.lastSyncUnix)
+	if !force && now-last < 3 {
+		return
+	}
+	atomic.StoreInt64(&s.lastSyncUnix, now)
+
+	body, _ := json.Marshal([]any{"GET", upstashPlaygroundKey})
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode >= 300 {
+		return
+	}
+	var out struct {
+		Result string `json:"result"`
+	}
+	if json.Unmarshal(raw, &out) == nil && out.Result != "" {
+		var snap playgroundSnapshot
+		if json.Unmarshal([]byte(out.Result), &snap) == nil {
+			s.mu.Lock()
+			s.applySnapshotLocked(snap)
+			s.mu.Unlock()
+		}
+	}
+}
+
+func (s *playgroundStore) persistSnapshot() {
+	if flag.Lookup("test.v") != nil {
+		return
+	}
+	s.mu.RLock()
+	raw, err := json.Marshal(s.exportSnapshotLocked())
+	s.mu.RUnlock()
+	if err != nil {
+		return
+	}
+
+	_ = os.WriteFile(playgroundStateFilePath(), raw, 0600)
+
+	url, tok := upstashCredentials()
+	if url == "" || tok == "" {
+		return
+	}
+	go func(payloadBytes []byte) {
+		body, _ := json.Marshal([]any{"SET", upstashPlaygroundKey, string(payloadBytes), "EX", 604800})
+		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+		if err != nil {
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := httpClient.Do(req)
+		if err == nil {
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+		}
+	}(raw)
 }
 
 func normalizeCity(city string) string {
@@ -112,70 +260,8 @@ func formatISTHour(hour int) string {
 	return fmt.Sprintf("%d:00 %s IST", h12, suffix)
 }
 
-func seededBubblesForCity(city, targetLang string) []GDBubble {
-	c := normalizeCity(city)
-	tl := strings.TrimSpace(targetLang)
-	if tl == "" {
-		tl = "en-IN"
-	}
-	slug := strings.ToLower(strings.ReplaceAll(c, " ", ""))
-	nowMs := time.Now().UnixMilli()
-	return []GDBubble{
-		{
-			ID:             fmt.Sprintf("seed-%s-chai", slug),
-			City:           c,
-			Topic:          fmt.Sprintf("%s Chai Tapri: Should AI replace junior coding interviews?", c),
-			HostName:       "Rohan (AI Host)",
-			TargetLang:     tl,
-			FlagWords:      []string{"matlab", "stupid", "shut up"},
-			MaxStrikes:     2,
-			AIPeersEnabled: true,
-			ActiveSpeakers: 3,
-			IsSeeded:       true,
-			CreatedAt:      nowMs - 180000,
-		},
-		{
-			ID:             fmt.Sprintf("seed-%s-gd", slug),
-			City:           c,
-			Topic:          "Placement GD: Work From Office vs Remote for freshers",
-			HostName:       "Kavya (AI Host)",
-			TargetLang:     tl,
-			FlagWords:      []string{"yaar", "bakwas", "idiot"},
-			MaxStrikes:     1,
-			AIPeersEnabled: true,
-			ActiveSpeakers: 4,
-			IsSeeded:       true,
-			CreatedAt:      nowMs - 90000,
-		},
-	}
-}
-
-func syncUpstashPresence(u PlaygroundUser) {
-	url := strings.TrimRight(os.Getenv("UPSTASH_REDIS_REST_URL"), "/")
-	tok := strings.TrimSpace(os.Getenv("UPSTASH_REDIS_REST_TOKEN"))
-	if url == "" || tok == "" || u.GuestID == "" {
-		return
-	}
-	go func() {
-		raw, _ := json.Marshal(u)
-		body, _ := json.Marshal([]any{"SET", "vartalaap:user:" + u.GuestID, string(raw), "EX", 86400})
-		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
-		if err != nil {
-			return
-		}
-		req.Header.Set("Authorization", "Bearer "+tok)
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := httpClient.Do(req)
-		if err == nil {
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-		}
-	}()
-}
-
 func (s *playgroundStore) upsertUser(u PlaygroundUser) PlaygroundUser {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if u.GuestID == "" {
 		u.GuestID = fmt.Sprintf("guest-%d", time.Now().UnixNano())
 	}
@@ -196,7 +282,9 @@ func (s *playgroundStore) upsertUser(u PlaygroundUser) PlaygroundUser {
 	}
 	u.LastSeenAt = time.Now()
 	s.users[u.GuestID] = u
-	syncUpstashPresence(u)
+	s.mu.Unlock()
+
+	s.persistSnapshot()
 	return u
 }
 
@@ -205,12 +293,12 @@ func (s *playgroundStore) addGDPoints(guestID, name, city string, delta int) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	key := strings.TrimSpace(guestID)
 	if key == "" && strings.TrimSpace(name) != "" {
 		key = "name-" + strings.ToLower(strings.TrimSpace(name))
 	}
 	if key == "" {
+		s.mu.Unlock()
 		return
 	}
 	u, ok := s.users[key]
@@ -234,9 +322,13 @@ func (s *playgroundStore) addGDPoints(guestID, name, city string, delta int) {
 	u.XP += delta
 	u.LastSeenAt = time.Now()
 	s.users[key] = u
+	s.mu.Unlock()
+
+	s.persistSnapshot()
 }
 
 func (s *playgroundStore) getPresence(city string) map[string]any {
+	s.pullUpstashIfConfigured(false)
 	targetCity := normalizeCity(city)
 	now := time.Now()
 	cutoff := now.Add(-5 * time.Minute)
@@ -265,38 +357,30 @@ func (s *playgroundStore) getPresence(city string) map[string]any {
 		}
 	}
 
-	// Ensure realistic lively baseline if city only has 1 visitor so far
-	if len(onlineUsers) == 0 {
-		onlineUsers = append(onlineUsers, map[string]any{
-			"guestId":   "ai-host-1",
-			"name":      "Rohan (AI Host)",
-			"usualHour": 20,
-			"gdPoints":  180,
-		})
-	}
-	if offlineCount == 0 {
-		offlineCount = 6
-	}
-
 	peakHour := 20
-	bestCnt := -1
+	bestCnt := 0
 	for hr, cnt := range hourCounts {
 		if cnt > bestCnt {
 			bestCnt = cnt
 			peakHour = hr
 		}
 	}
+	peakLabel := "No peak yet"
+	if bestCnt > 0 {
+		peakLabel = formatISTHour(peakHour)
+	}
 
 	return map[string]any{
 		"city":          targetCity,
 		"onlineCount":   len(onlineUsers),
 		"offlineCount":  offlineCount,
-		"peakHourLabel": formatISTHour(peakHour),
+		"peakHourLabel": peakLabel,
 		"onlineUsers":   onlineUsers,
 	}
 }
 
 func (s *playgroundStore) listBubbles(city, targetLang string) []GDBubble {
+	s.pullUpstashIfConfigured(false)
 	targetCity := normalizeCity(city)
 	s.mu.RLock()
 	custom := make([]GDBubble, 0)
@@ -310,13 +394,11 @@ func (s *playgroundStore) listBubbles(city, targetLang string) []GDBubble {
 	sort.Slice(custom, func(i, j int) bool {
 		return custom[i].CreatedAt > custom[j].CreatedAt
 	})
-	seeded := seededBubblesForCity(targetCity, targetLang)
-	return append(custom, seeded...)
+	return custom
 }
 
 func (s *playgroundStore) createBubble(b GDBubble) GDBubble {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if b.ID == "" {
 		b.ID = fmt.Sprintf("bubble-%d", time.Now().UnixMilli())
 	}
@@ -338,6 +420,9 @@ func (s *playgroundStore) createBubble(b GDBubble) GDBubble {
 	}
 	b.CreatedAt = time.Now().UnixMilli()
 	s.bubbles[b.ID] = b
+	s.mu.Unlock()
+
+	s.persistSnapshot()
 	return b
 }
 
@@ -346,7 +431,6 @@ func (s *playgroundStore) appendTurn(entry GDBubbleTurnEntry) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if entry.ID == "" {
 		seq := atomic.AddInt64(&s.seq, 1)
 		entry.ID = fmt.Sprintf("turn-%d-%d", time.Now().UnixMilli(), seq)
@@ -365,9 +449,13 @@ func (s *playgroundStore) appendTurn(entry GDBubbleTurnEntry) {
 		}
 		s.scores[entry.BubbleID][entry.Speaker] += entry.PointsAwarded
 	}
+	s.mu.Unlock()
+
+	s.persistSnapshot()
 }
 
 func (s *playgroundStore) getBubbleTurns(bubbleID string) ([]GDBubbleTurnEntry, map[string]int) {
+	s.pullUpstashIfConfigured(false)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	list := append([]GDBubbleTurnEntry(nil), s.turns[bubbleID]...)
@@ -379,6 +467,7 @@ func (s *playgroundStore) getBubbleTurns(bubbleID string) ([]GDBubbleTurnEntry, 
 }
 
 func (s *playgroundStore) getLeaderboard(city, scope string) []PlaygroundUser {
+	s.pullUpstashIfConfigured(false)
 	targetCity := normalizeCity(city)
 	s.mu.RLock()
 	defer s.mu.RUnlock()

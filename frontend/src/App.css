@@ -2618,6 +2618,12 @@ strong.brand-title {
   flex-shrink: 0;
 }
 
+.controls-coach-btn {
+  background: #f0f9ff;
+  border-color: rgba(2, 132, 199, 0.35);
+  color: #0369a1;
+}
+
 .handsfree-toggle-btn.is-active {
   background: var(--coach-bg);
   border-color: var(--coach-border);
@@ -3625,6 +3631,44 @@ strong.brand-title {
   font-weight: 800;
   font-size: 13px;
   color: var(--accent-dark);
+}
+
+.playground-empty-card {
+  grid-column: 1 / -1;
+  padding: 22px;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1.5px dashed rgba(217, 93, 57, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.playground-empty-card h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.playground-empty-card p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.playground-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.townhall-empty-note {
+  margin: 8px 0 0;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--bg-cream);
+  font-size: 13.5px;
+  color: var(--ink-muted);
 }
 
 .modal-backdrop {

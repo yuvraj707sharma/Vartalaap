@@ -1,5 +1,5 @@
 // Zero-config City Playground, Presence & Townhall client powered by the Go backend
-// with seamless localStorage fallback so no external database or login wall is ever required.
+// with seamless localStorage fallback containing ONLY the user's real sessions (zero dummy peers).
 
 const GUEST_ID_KEY = 'vartalaap_guest_id_v1';
 const LOCAL_BUBBLES_KEY = 'vartalaap_local_bubbles_v1';
@@ -45,38 +45,6 @@ function writeLocalJson(key, val) {
   } catch {
     // ignore quota errors
   }
-}
-
-export function buildSeededCityBubbles(city = 'Jaipur', targetLang = 'en-IN') {
-  const safeCity = city || 'Jaipur';
-  return [
-    {
-      id: `seed-${safeCity.toLowerCase().replace(/[^a-z0-9]/g, '')}-chai`,
-      city: safeCity,
-      topic: `${safeCity} Chai Tapri: Should AI replace junior coding interviews?`,
-      hostName: 'Rohan (AI Host)',
-      targetLang,
-      flagWords: ['matlab', 'stupid', 'shut up'],
-      maxStrikes: 2,
-      aiPeersEnabled: true,
-      activeSpeakers: 3,
-      isSeeded: true,
-      createdAt: Date.now() - 180000,
-    },
-    {
-      id: `seed-${safeCity.toLowerCase().replace(/[^a-z0-9]/g, '')}-gd`,
-      city: safeCity,
-      topic: 'Placement GD: Work From Office vs Remote for freshers',
-      hostName: 'Kavya (AI Host)',
-      targetLang,
-      flagWords: ['yaar', 'bakwas', 'idiot'],
-      maxStrikes: 1,
-      aiPeersEnabled: true,
-      activeSpeakers: 4,
-      isSeeded: true,
-      createdAt: Date.now() - 90000,
-    },
-  ];
 }
 
 export async function ensureGuestSession(apiBase = '', profile = {}) {
@@ -145,13 +113,10 @@ export async function fetchCityPresence(apiBase = '', city = 'Jaipur') {
   }
   return {
     city,
-    onlineCount: 2,
-    offlineCount: 9,
-    peakHourLabel: '8:30 PM IST',
-    onlineUsers: [
-      { name: 'Rohan', usualHour: 20 },
-      { name: 'Kavya', usualHour: 21 },
-    ],
+    onlineCount: 0,
+    offlineCount: 0,
+    peakHourLabel: 'No peak yet',
+    onlineUsers: [],
   };
 }
 
@@ -168,15 +133,11 @@ export async function fetchTownhallLeaderboard(apiBase = '', city = 'Jaipur', sc
     // local fallback
   }
   const guestId = getOrCreateGuestId();
-  const base = [
-    { id: 'seed-1', name: 'Kavya Sharma', city, gdPoints: 245, xp: 410 },
-    { id: 'seed-2', name: 'Rohan Verma', city, gdPoints: 190, xp: 320 },
-    { id: 'seed-3', name: 'Ananya Nair', city: 'Bengaluru', gdPoints: 165, xp: 290 },
-    { id: 'seed-4', name: 'Kabir Mehta', city: 'Mumbai', gdPoints: 120, xp: 210 },
-  ];
-  if (localProfile) {
+  const base = [];
+  if (localProfile && (localProfile.gdPoints > 0 || localProfile.name)) {
     base.push({
       id: guestId,
+      guestId,
       name: localProfile.name || 'You',
       city: localProfile.city || city,
       gdPoints: Number(localProfile.gdPoints || 0),
@@ -184,8 +145,7 @@ export async function fetchTownhallLeaderboard(apiBase = '', city = 'Jaipur', sc
       isSelf: true,
     });
   }
-  const filtered = scope === 'global' ? base : base.filter((b) => b.city.toLowerCase() === city.toLowerCase() || b.isSelf);
-  filtered.sort((a, b) => b.gdPoints - a.gdPoints);
+  const filtered = scope === 'global' ? base : base.filter((b) => b.city.toLowerCase() === city.toLowerCase());
   return { city, scope, leaders: filtered.slice(0, 10) };
 }
 
@@ -196,15 +156,14 @@ export async function fetchCityBubbles(apiBase = '', city = 'Jaipur', targetLang
     );
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data.bubbles) && data.bubbles.length > 0) return data.bubbles;
+      if (Array.isArray(data.bubbles)) return data.bubbles;
     }
   } catch {
     // local fallback
   }
-  const local = readLocalJson(LOCAL_BUBBLES_KEY, []).filter(
+  return readLocalJson(LOCAL_BUBBLES_KEY, []).filter(
     (b) => !city || b.city.toLowerCase() === city.toLowerCase()
   );
-  return local.length > 0 ? [...local, ...buildSeededCityBubbles(city, targetLang)] : buildSeededCityBubbles(city, targetLang);
 }
 
 export async function createCityBubble(apiBase = '', bubbleInput) {

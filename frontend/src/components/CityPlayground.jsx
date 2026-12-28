@@ -165,43 +165,73 @@ export default function CityPlayground({ profile, onJoinBubble, onUpdateProfile 
           </div>
 
           <div className="glow-bubbles-grid">
-            {bubbles.map((bubble) => {
-              const langObj = findLanguage(bubble.targetLang, 'en-IN');
-              return (
-                <article key={bubble.id} className="glow-bubble-card">
-                  <div className="glow-bubble-card__top">
-                    <span className="bubble-live-pill">
-                      <Flame size={12} /> {bubble.isSeeded ? 'AI Roommates Ready' : 'Live Host Room'}
-                    </span>
-                    <span className="bubble-lang-chip">{langObj.short}</span>
-                  </div>
-
-                  <h3>{bubble.topic}</h3>
-                  <p className="glow-bubble-card__host">
-                    Hosted by <strong>{bubble.hostName}</strong> ·{' '}
-                    <Users size={13} style={{ verticalAlign: 'text-bottom' }} /> {bubble.activeSpeakers || 2} active
-                  </p>
-
-                  {bubble.flagWords?.length > 0 && (
-                    <div className="flag-guard-pill">
-                      <ShieldAlert size={13} />
-                      <span>
-                        Host Flag Guard ({bubble.maxStrikes} {bubble.maxStrikes === 1 ? 'Strike Kick' : 'Strikes'}):{' '}
-                        {bubble.flagWords.slice(0, 4).join(', ')}
-                      </span>
-                    </div>
-                  )}
-
+            {bubbles.length === 0 ? (
+              <div className="playground-empty-card">
+                <h3>No live GD bubbles in {selectedCity} yet</h3>
+                <p>
+                  Only real user-created rooms appear here — start the first live room in{' '}
+                  <strong>{selectedCity}</strong> with custom Flag Words and optional AI Roommates!
+                </p>
+                <div className="playground-empty-actions">
                   <button
                     type="button"
-                    className="primary-btn glow-bubble-card__join"
-                    onClick={() => onJoinBubble(bubble)}
+                    className="primary-btn"
+                    onClick={() => setShowCreateModal(true)}
                   >
-                    Join &amp; Speak →
+                    <Plus size={15} />
+                    <span>Start First {selectedCity} Room</span>
                   </button>
-                </article>
-              );
-            })}
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    onClick={() => {
+                      setNewTopic('Placement GD: Work From Office vs Remote for freshers');
+                      setShowCreateModal(true);
+                    }}
+                  >
+                    Use Starter Topic
+                  </button>
+                </div>
+              </div>
+            ) : (
+              bubbles.map((bubble) => {
+                const langObj = findLanguage(bubble.targetLang, 'en-IN');
+                return (
+                  <article key={bubble.id} className="glow-bubble-card">
+                    <div className="glow-bubble-card__top">
+                      <span className="bubble-live-pill">
+                        <Flame size={12} /> Live Room
+                      </span>
+                      <span className="bubble-lang-chip">{langObj.short}</span>
+                    </div>
+
+                    <h3>{bubble.topic}</h3>
+                    <p className="glow-bubble-card__host">
+                      Hosted by <strong>{bubble.hostName}</strong> ·{' '}
+                      <Users size={13} style={{ verticalAlign: 'text-bottom' }} /> {bubble.activeSpeakers || 1} active
+                    </p>
+
+                    {bubble.flagWords?.length > 0 && (
+                      <div className="flag-guard-pill">
+                        <ShieldAlert size={13} />
+                        <span>
+                          Host Flag Guard ({bubble.maxStrikes} {bubble.maxStrikes === 1 ? 'Strike Kick' : 'Strikes'}):{' '}
+                          {bubble.flagWords.slice(0, 4).join(', ')}
+                        </span>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className="primary-btn glow-bubble-card__join"
+                      onClick={() => onJoinBubble(bubble)}
+                    >
+                      Join &amp; Speak →
+                    </button>
+                  </article>
+                );
+              })
+            )}
           </div>
         </div>
 
@@ -237,28 +267,34 @@ export default function CityPlayground({ profile, onJoinBubble, onUpdateProfile 
             </div>
           </div>
 
-          <ol className="townhall-list">
-            {leaders.map((leader, idx) => {
-              const rankInfo = getRankInfo(leader.xp || leader.gdPoints || 0);
-              const isYou =
-                leader.isSelf ||
-                (profile?.name && leader.name.toLowerCase() === profile.name.toLowerCase() && leader.city === selectedCity);
-              return (
-                <li key={leader.guestId || leader.id || idx} className={`townhall-row ${isYou ? 'is-self' : ''}`}>
-                  <span className="townhall-rank">{idx === 0 ? '👑' : `#${idx + 1}`}</span>
-                  <div className="townhall-who">
-                    <strong>
-                      {leader.name} {isYou ? '(You)' : ''}
-                    </strong>
-                    <small>
-                      {rankInfo.current.badge} {rankInfo.current.name} · {leader.city}
-                    </small>
-                  </div>
-                  <span className="townhall-pts">{leader.gdPoints} GD pts</span>
-                </li>
-              );
-            })}
-          </ol>
+          {leaders.length === 0 ? (
+            <p className="townhall-empty-note">
+              No Townhall points recorded in {selectedCity} yet — join or create a bubble to claim #1!
+            </p>
+          ) : (
+            <ol className="townhall-list">
+              {leaders.map((leader, idx) => {
+                const rankInfo = getRankInfo(leader.xp || leader.gdPoints || 0);
+                const isYou =
+                  leader.isSelf ||
+                  (profile?.name && leader.name.toLowerCase() === profile.name.toLowerCase() && leader.city === selectedCity);
+                return (
+                  <li key={leader.guestId || leader.id || idx} className={`townhall-row ${isYou ? 'is-self' : ''}`}>
+                    <span className="townhall-rank">{idx === 0 ? '👑' : `#${idx + 1}`}</span>
+                    <div className="townhall-who">
+                      <strong>
+                        {leader.name} {isYou ? '(You)' : ''}
+                      </strong>
+                      <small>
+                        {rankInfo.current.badge} {rankInfo.current.name} · {leader.city}
+                      </small>
+                    </div>
+                    <span className="townhall-pts">{leader.gdPoints} GD pts</span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
         </aside>
       </div>
 

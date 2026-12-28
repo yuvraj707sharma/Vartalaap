@@ -237,13 +237,25 @@ func TestGDJudgeModerationAndPlaygroundStore(t *testing.T) {
 		t.Fatalf("expected clean GD turn with points and AI peer reply, got %+v", clean)
 	}
 
-	// 4. Playground presence & city leaderboard reflect updated points
+	// 4. Playground presence & city leaderboard reflect ONLY real users (zero dummy entries)
+	presBefore := globalPlayground.getPresence("Lucknow")
+	if presBefore["onlineCount"].(int) != 0 {
+		t.Fatalf("expected 0 dummy users in empty city Lucknow, got %v", presBefore["onlineCount"])
+	}
+	globalPlayground.upsertUser(PlaygroundUser{
+		GuestID:   "real-user-1",
+		Name:      "Yuvraj",
+		City:      "Jaipur",
+		UsualHour: 20,
+		GDPoints:  35,
+		XP:        35,
+	})
 	pres := globalPlayground.getPresence("Jaipur")
 	if pres["onlineCount"].(int) < 1 || pres["peakHourLabel"].(string) == "" {
 		t.Fatalf("expected active Jaipur presence summary, got %+v", pres)
 	}
 	leaders := globalPlayground.getLeaderboard("Jaipur", "city")
-	if len(leaders) == 0 {
-		t.Fatalf("expected seeded/active leaders in Jaipur Townhall")
+	if len(leaders) == 0 || leaders[0].Name != "Yuvraj" {
+		t.Fatalf("expected real speaker Yuvraj in Jaipur Townhall, got %+v", leaders)
 	}
 }

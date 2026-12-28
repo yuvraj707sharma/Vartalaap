@@ -157,6 +157,8 @@ export default function ConversationScene({
   const wsCallbacksRef = useRef({});
   const vadCleanupRef = useRef(null);
   const stopRecordingRef = useRef(() => {});
+  const holdingMicRef = useRef(false);
+  const activeStreamRef = useRef(null);
 
   const playServerOrFetchVoice = useCallback(
     (text, role, lang, inlineData, speakerMetaOverride = null) => {
@@ -382,12 +384,16 @@ export default function ConversationScene({
       }
 
       if (data.mode === 'hint') {
-        setHintText(data.hintText || `Try speaking one polite sentence in ${targetSpec.name}.`);
+        const clue = data.hintText || `Try speaking one polite sentence in ${targetSpec.name}.`;
+        setHintText(clue);
         setHelpLevel(data.nextHelpLevel ?? 1);
         setTutorPopup(null);
         setCoachPraiseMsg('');
         setCombo(0);
-        setStatusNote('Quick hint shown — hold Mic and try again!');
+        setStatusNote('Quick spoken hint — hold Mic and try again!');
+        if (!skipAudio && clue) {
+          playServerOrFetchVoice(clue, 'tutor', effectiveNativeLang, data);
+        }
       } else if (data.mode === 'tutor') {
         hadRescueRef.current = true;
         setCombo(0);
@@ -751,6 +757,7 @@ export default function ConversationScene({
 
   const startRecording = useCallback(async () => {
     if (isRecording || isThinking || completed) return;
+    if (!handsFree && !holdingMicRef.current) return;
     panelSeqRef.current += 1; // Let learner interrupt opening debate panel anytime
     stopVoice();
     rtClientRef.current?.cancel();
@@ -780,6 +787,15 @@ export default function ConversationScene({
           }
           speechTranscriptRef.current = combined.trim();
         };
+        if (handsFree) {
+          rec.onspeechend = () => {
+            setTimeout(() => {
+              if (speechTranscriptRef.current.trim()) {
+                stopRecordingRef.current?.();
+              }
+            }, 650);
+          };
+        }
         rec.start();
         recognitionRef.current = rec;
       } catch {
@@ -791,12 +807,24 @@ export default function ConversationScene({
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
-        // In Hands-Free mode, watch mic energy and auto-stop ~1.1s after trailing silence.
+        // Guard against click-release while getUserMedia permission/device promise was resolving
+        if (!handsFree && !holdingMicRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          try { recognitionRef.current?.stop(); } catch {}
+          setStatusNote('Hold down the Mic button while speaking, then release.');
+          return;
+        }
+        activeStreamRef.current = stream;
+
+        // In Hands-Free mode, watch mic energy and auto-stop ~1.05s after trailing silence.
         if (handsFree) {
           try {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (AudioCtx) {
               const vadCtx = new AudioCtx();
+              if (vadCtx.state === 'suspended') {
+                vadCtx.resume().catch(() => {});
+              }
               const src = vadCtx.createMediaStreamSource(stream);
               const analyser = vadCtx.createAnalyser();
               analyser.fftSize = 1024;
@@ -811,10 +839,12 @@ export default function ConversationScene({
                 for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];
                 const rms = Math.sqrt(sum / samples.length);
                 const now = performance.now();
-                if (rms > 0.024) {
+                if (rms > 0.014 || speechTranscriptRef.current.trim().length > 0) {
                   heardSpeech = true;
                   lastLoudAt = now;
-                } else if (heardSpeech && now - lastLoudAt > 1100) {
+                } else if (heardSpeech && now - lastLoudAt > 1050) {
+                  stopRecordingRef.current?.();
+                } else if (!heardSpeech && now - recordStartRef.current > 8500) {
                   stopRecordingRef.current?.();
                 }
               }, 110);
@@ -835,6 +865,7 @@ export default function ConversationScene({
           }
         } else {
           const maxHoldTimer = setTimeout(() => {
+            holdingMicRef.current = false;
             stopRecordingRef.current?.();
           }, 25000);
           vadCleanupRef.current = () => clearTimeout(maxHoldTimer);
@@ -866,11 +897,16 @@ export default function ConversationScene({
         };
         recorder.onstop = () => {
           stream.getTracks().forEach((t) => t.stop());
+          activeStreamRef.current = null;
           const durationMs = Math.round(performance.now() - recordStartRef.current);
           const fallbackTranscript = speechTranscriptRef.current;
           // Strip ";codecs=..." suffix so iOS Safari audio/mp4 and Chrome audio/webm parse cleanly on Sarvam STT.
           const cleanMime = (recorder.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
           const blob = new Blob(chunksRef.current, { type: cleanMime });
+          if (!handsFree && durationMs < 320 && !fallbackTranscript) {
+            setStatusNote('Too quick! Press and HOLD the Mic button while you speak.');
+            return;
+          }
           const hesitationMs = !fallbackTranscript && blob.size <= 400 && durationMs > 900 ? 3000 : 0;
           submitVoiceTurn(blob, fallbackTranscript, hesitationMs);
         };
@@ -886,14 +922,17 @@ export default function ConversationScene({
         );
         return;
       } catch {
+        holdingMicRef.current = false;
         // Mic permission denied
       }
     }
 
+    holdingMicRef.current = false;
     setStatusNote('Mic unavailable — tap Hint / Hindi Coach if testing without a mic!');
-  }, [completed, handsFree, isRecording, isThinking, location.id, mustRepeatSolo, submitVoiceTurn]);
+  }, [completed, handsFree, isRecording, isThinking, location.id, mustRepeatSolo, npcReplyLang, submitVoiceTurn]);
 
   const stopRecording = useCallback(() => {
+    holdingMicRef.current = false;
     if (!isRecording) return;
     setIsRecording(false);
     playMicChime('stop');
@@ -988,24 +1027,38 @@ export default function ConversationScene({
       if (e.code === 'Space' && !e.repeat) {
         if (isInteractiveElement(e.target) || isInteractiveElement(document.activeElement)) return;
         e.preventDefault();
+        holdingMicRef.current = true;
         startRecording();
       }
     };
     const onKeyUp = (e) => {
       if (e.code === 'Space') {
+        holdingMicRef.current = false;
         if (isRecording) {
           e.preventDefault();
           stopRecording();
         }
       }
     };
+    const onGlobalPointerRelease = () => {
+      if (holdingMicRef.current) {
+        holdingMicRef.current = false;
+        if (isRecording && !handsFree) {
+          stopRecording();
+        }
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerup', onGlobalPointerRelease);
+    window.addEventListener('pointercancel', onGlobalPointerRelease);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerup', onGlobalPointerRelease);
+      window.removeEventListener('pointercancel', onGlobalPointerRelease);
     };
-  }, [isRecording, startRecording, stopRecording]);
+  }, [handsFree, isRecording, startRecording, stopRecording]);
 
   const handleFinishSession = () => {
     if (isThinking || completed) return;
@@ -1015,12 +1068,14 @@ export default function ConversationScene({
 
   const handleNeedHintOrCoach = () => {
     if (isThinking || completed) return;
+    unlockVoiceAudio();
     setRehearsalTarget('');
-    submitTurn('', 3200, helpLevel);
+    submitTurn('', 3200, 0);
   };
 
   const handleEscalateToCoach = () => {
     if (isThinking || completed) return;
+    unlockVoiceAudio();
     setRehearsalTarget('');
     submitTurn('', 3200, 1);
   };
@@ -1546,19 +1601,30 @@ export default function ConversationScene({
                       onPointerDown={(e) => {
                         e.preventDefault();
                         if (handsFree) {
-                          if (isRecording) stopRecording();
-                          else startRecording();
+                          if (isRecording) {
+                            stopRecording();
+                          } else {
+                            holdingMicRef.current = true;
+                            startRecording();
+                          }
                           return;
                         }
+                        holdingMicRef.current = true;
                         e.currentTarget.setPointerCapture?.(e.pointerId);
                         startRecording();
                       }}
                       onPointerUp={(e) => {
                         e.preventDefault();
-                        if (!handsFree) stopRecording();
+                        if (!handsFree) {
+                          holdingMicRef.current = false;
+                          stopRecording();
+                        }
                       }}
                       onPointerCancel={() => {
-                        if (!handsFree) stopRecording();
+                        if (!handsFree) {
+                          holdingMicRef.current = false;
+                          stopRecording();
+                        }
                       }}
                       onContextMenu={(e) => e.preventDefault()}
                       disabled={isThinking}
@@ -1583,7 +1649,10 @@ export default function ConversationScene({
                     <button
                       type="button"
                       className={`handsfree-toggle-btn ${handsFree ? 'is-active' : ''}`}
-                      onClick={() => setHandsFree((prev) => !prev)}
+                      onClick={() => {
+                        unlockVoiceAudio();
+                        setHandsFree((prev) => !prev);
+                      }}
                       disabled={isRecording}
                       title="Toggle Hands-Free auto-send on silence"
                     >
@@ -1594,14 +1663,20 @@ export default function ConversationScene({
                       className="controls-hint-btn"
                       onClick={handleNeedHintOrCoach}
                       disabled={isThinking}
-                      title={
-                        helpLevel === 0
-                          ? `Get a quick clue or open ${coachSpec.name} Coach`
-                          : `Ask ${coachSpec.name} Coach`
-                      }
+                      title="Get a quick spoken hint"
+                    >
+                      <Lightbulb size={14} />
+                      <span>Hint</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="controls-hint-btn controls-coach-btn"
+                      onClick={handleEscalateToCoach}
+                      disabled={isThinking}
+                      title={`Open ${coachSpec.name} Voice Coach (speaks aloud immediately)`}
                     >
                       <HelpCircle size={14} />
-                      <span>{helpLevel === 0 ? 'Hint' : `${coachSpec.name} Coach`}</span>
+                      <span>{coachSpec.name} Coach</span>
                     </button>
                   </div>
                 </div>

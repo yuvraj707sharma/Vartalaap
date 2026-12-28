@@ -2085,6 +2085,8 @@ func attachTurnSpeech(key, sceneID, targetLang, nativeLang, clonedVoiceID string
 		if out.SpeakerRole != "" {
 			role = out.SpeakerRole
 		}
+	case "hint":
+		text, role, lang = out.HintText, "tutor", nativeSpec.TTSCode
 	case "tutor", "coach_praise":
 		text, role, lang = out.TutorHindi, "tutor", nativeSpec.TTSCode
 	default:
