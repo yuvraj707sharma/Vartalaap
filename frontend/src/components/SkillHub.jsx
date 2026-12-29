@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bookmark, BookOpen, Check, Crown, GraduationCap, MapPin, Mic, RefreshCw, Sparkles, Square, Trash2, Users, Volume2 } from 'lucide-react';
+import { Bookmark, BookOpen, Check, Crown, GraduationCap, MapPin, Mic, RefreshCw, Send, Sparkles, Square, Trash2, Users, Volume2 } from 'lucide-react';
 import { ALL_LANGUAGES, JAIPUR_LOCATIONS, LANGUAGE_CURRICULUM, POPULAR_CITIES, TOPIC_MODULES, advanceCityImageFallback, findLanguage, getCityMapMeta, getRankInfo } from '../scene/locations';
 import { startWavSampleRecorder } from '../utils/wavRecorder';
 import { playVoice, unlockVoiceAudio } from '../utils/voice';
@@ -37,8 +37,39 @@ export default function SkillHub({
   const [isCheckingVocab, setIsCheckingVocab] = useState(false);
   const [isRecordingVocab, setIsRecordingVocab] = useState(false);
   const [savedVocabNotice, setSavedVocabNotice] = useState(false);
+  const [showVocabText, setShowVocabText] = useState(false);
+  const [vocabDraft, setVocabDraft] = useState('');
   const vocabRecRef = useRef(null);
   const vocabChunksRef = useRef([]);
+
+  const submitVocabText = async (typedText) => {
+    const cleaned = (typedText || '').trim();
+    if (!vocabEntry?.word || !cleaned || isCheckingVocab) return;
+    setIsCheckingVocab(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/vocab-check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetWord: vocabEntry.word,
+          userText: cleaned,
+          nativeLang: nativeObj.code,
+          targetLang: targetObj.code,
+        }),
+      });
+      const result = await res.json();
+      setVocabCheck(result);
+      if (result?.clear) {
+        playPowerupDing();
+        onAwardXp?.(result.pointsAwarded || 10);
+      } else {
+        playStrikeBuzzer();
+      }
+      setVocabDraft('');
+    } finally {
+      setIsCheckingVocab(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -117,9 +148,10 @@ export default function SkillHub({
       rec.start();
       setIsRecordingVocab(true);
     } catch {
+      setShowVocabText(true);
       setVocabCheck({
         clear: false,
-        feedback: 'Microphone permission unavailable — tap Hear It to listen.',
+        feedback: 'Microphone unavailable — type the word below to test the clarity breakdown.',
         parts: [],
       });
     }
@@ -241,7 +273,42 @@ export default function SkillHub({
                 {savedVocabNotice ? <Check size={14} /> : <Bookmark size={14} />}
                 <span>{savedVocabNotice ? 'Saved' : 'Save'}</span>
               </button>
+
+              <button
+                type="button"
+                className="vocab-next-btn"
+                onClick={() => setShowVocabText((v) => !v)}
+              >
+                {showVocabText ? 'Hide Input' : 'Type to Test'}
+              </button>
             </div>
+
+            {showVocabText && (
+              <form
+                className="vocab-text-fallback-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submitVocabText(vocabDraft);
+                }}
+              >
+                <input
+                  type="text"
+                  className="v-input"
+                  placeholder={`Type "${vocabEntry.word}" (no mic mode)...`}
+                  value={vocabDraft}
+                  onChange={(e) => setVocabDraft(e.target.value)}
+                  disabled={isCheckingVocab}
+                />
+                <button
+                  type="submit"
+                  className="ghost-btn"
+                  disabled={isCheckingVocab || !vocabDraft.trim()}
+                  aria-label="Submit typed word check"
+                >
+                  <Send size={14} />
+                </button>
+              </form>
+            )}
 
             {vocabCheck && (
               <div className={`vocab-check-result ${vocabCheck.clear ? 'is-clear' : 'is-retry'}`}>

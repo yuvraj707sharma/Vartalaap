@@ -13,11 +13,13 @@ import {
   Flag,
   Headphones,
   HelpCircle,
+  Keyboard,
   Lightbulb,
   MessageSquare,
   Mic,
   Newspaper,
   Radio,
+  Send,
   Sparkles,
   Trees,
   Users,
@@ -157,6 +159,8 @@ export default function ConversationScene({
   const [activeTwist, setActiveTwist] = useState(location.twistPrompt);
   const [docTopic, setDocTopic] = useState('');
   const [isParsingDoc, setIsParsingDoc] = useState(false);
+  const [showTextFallback, setShowTextFallback] = useState(false);
+  const [textDraft, setTextDraft] = useState('');
   const [statusNote, setStatusNote] = useState('Hold Mic (or Space) to speak');
 
   const turnCount = messages.filter((m) => m.role === 'user').length;
@@ -960,7 +964,8 @@ export default function ConversationScene({
     }
 
     holdingMicRef.current = false;
-    setStatusNote('Mic unavailable — tap Hint / Hindi Coach if testing without a mic!');
+    setShowTextFallback(true);
+    setStatusNote('Mic unavailable — type your reply below or tap Coach to test!');
   }, [completed, handsFree, isRecording, isThinking, location.id, mustRepeatSolo, npcReplyLang, submitVoiceTurn]);
 
   const stopRecording = useCallback(() => {
@@ -1732,6 +1737,51 @@ export default function ConversationScene({
                       <HelpCircle size={14} />
                       <span>{coachSpec.name} Coach</span>
                     </button>
+                  </div>
+
+                  <div className="scene-text-fallback-bar">
+                    <button
+                      type="button"
+                      className="scene-text-fallback-toggle"
+                      onClick={() => setShowTextFallback((v) => !v)}
+                    >
+                      <Keyboard size={13} />
+                      <span>{showTextFallback ? 'Hide quiet text input' : 'Type instead (No mic / Quiet mode)'}</span>
+                    </button>
+                    {showTextFallback && (
+                      <form
+                        className="scene-text-fallback-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const trimmed = textDraft.trim();
+                          if (!trimmed || isThinking) return;
+                          unlockVoiceAudio();
+                          setTextDraft('');
+                          submitTurn(trimmed, 0, helpLevel, false);
+                        }}
+                      >
+                        <input
+                          type="text"
+                          className="v-input"
+                          placeholder={
+                            rehearsalTarget
+                              ? `Type the coached phrase in ${targetSpec.name}...`
+                              : `Type in ${targetSpec.name} or ask in ${coachSpec.name} to test...`
+                          }
+                          value={textDraft}
+                          onChange={(e) => setTextDraft(e.target.value)}
+                          disabled={isThinking}
+                        />
+                        <button
+                          type="submit"
+                          className="primary-btn"
+                          disabled={isThinking || !textDraft.trim()}
+                          aria-label="Send typed reply"
+                        >
+                          <Send size={14} />
+                        </button>
+                      </form>
+                    )}
                   </div>
                 </div>
               </>

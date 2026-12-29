@@ -23,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const sarvamBaseURL = "https://api.sarvam.ai"
@@ -910,14 +912,29 @@ func tokenizeWordsLower(text string) []string {
 	})
 }
 
+func isIndicIndependentVowel(r rune) bool {
+	// Independent vowels live in offset +0x05..+0x14 within each 128-codepoint Indic block (0x0900..0x0D7F)
+	if r < 0x0900 || r > 0x0D7F {
+		return false
+	}
+	off := (r - 0x0900) % 0x80
+	return off >= 0x05 && off <= 0x14
+}
+
 func consonantSkeleton(word string) string {
 	var b strings.Builder
-	for _, r := range strings.ToLower(word) {
+	for _, r := range strings.ToLower(strings.TrimSpace(word)) {
+		if unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) || isIndicIndependentVowel(r) {
+			continue
+		}
 		switch r {
 		case 'a', 'e', 'i', 'o', 'u':
 		default:
 			b.WriteRune(r)
 		}
+	}
+	if b.Len() == 0 {
+		return strings.ToLower(strings.TrimSpace(word))
 	}
 	return b.String()
 }
@@ -926,7 +943,14 @@ func isFuzzyWordMatch(target, spoken string) bool {
 	if target == spoken {
 		return true
 	}
-	if len(target) >= 5 && len(spoken) >= 5 && consonantSkeleton(target) == consonantSkeleton(spoken) {
+	tRunes := utf8.RuneCountInString(target)
+	sRunes := utf8.RuneCountInString(spoken)
+	hasNonASCII := len(target) != tRunes || len(spoken) != sRunes
+	minLen := 5
+	if hasNonASCII {
+		minLen = 2
+	}
+	if tRunes >= minLen && sRunes >= minLen && consonantSkeleton(target) == consonantSkeleton(spoken) {
 		return true
 	}
 	return false

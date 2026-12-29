@@ -301,3 +301,34 @@ func TestVocabDailyCheckAndLangPath(t *testing.T) {
 		t.Fatalf("expected guided Tamil lang_path step, got %+v", lp)
 	}
 }
+
+func TestNonLatinScriptPronunciationAndFuzzyMatch(t *testing.T) {
+	// Hindi matra tolerance & grapheme-cluster preservation (no orphan combining marks)
+	if !isFuzzyWordMatch("धन्यवाद", "धन्यवाद्") {
+		t.Fatalf("expected Hindi consonantSkeleton fuzzy match across minor matra variance")
+	}
+	hiRatio, _, hiChecks := evaluatePhraseDetailed("मैं ठीक हूँ", "मै ठिक हु")
+	if hiRatio <= 0.6 || len(hiChecks) != 3 {
+		t.Fatalf("expected Hindi evaluatePhraseDetailed ratio > 0.6, got ratio=%.2f checks=%+v", hiRatio, hiChecks)
+	}
+
+	hiVocab := evaluateVocabPronunciation("धन्यवाद", "धन्यवाद", "en-IN", "hi-IN")
+	if !hiVocab.Clear || hiVocab.AccuracyPct != 100 || len(hiVocab.Parts) == 0 {
+		t.Fatalf("expected clean Hindi vocab check, got %+v", hiVocab)
+	}
+	for _, pt := range hiVocab.Parts {
+		if pt.Text == "्" || pt.Text == "ा" {
+			t.Fatalf("expected combining marks attached to base consonant, found orphan chip %q", pt.Text)
+		}
+	}
+
+	taVocab := evaluateVocabPronunciation("நன்றி", "நன்றி", "en-IN", "ta-IN")
+	if !taVocab.Clear || taVocab.AccuracyPct != 100 || len(taVocab.Parts) == 0 {
+		t.Fatalf("expected clean Tamil vocab check, got %+v", taVocab)
+	}
+
+	bnVocab := evaluateVocabPronunciation("ধন্যবাদ", "ধন্যবাদ", "en-IN", "bn-IN")
+	if !bnVocab.Clear || bnVocab.AccuracyPct != 100 || len(bnVocab.Parts) == 0 {
+		t.Fatalf("expected clean Bengali vocab check, got %+v", bnVocab)
+	}
+}

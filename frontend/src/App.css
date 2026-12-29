@@ -4191,6 +4191,49 @@ strong.brand-title {
   animation: spinIcon 1s linear infinite;
 }
 
+.scene-text-fallback-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.scene-text-fallback-toggle {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 4px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.scene-text-fallback-toggle:hover {
+  color: var(--ink);
+}
+
+.scene-text-fallback-form,
+.vocab-text-fallback-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.scene-text-fallback-form .v-input,
+.vocab-text-fallback-form .v-input {
+  flex: 1 1 auto;
+  min-height: 44px;
+}
+
 @keyframes spinIcon {
   to { transform: rotate(360deg); }
 }

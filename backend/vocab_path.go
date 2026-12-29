@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 )
 
 func translateViaMayura(key, text, sourceCode, targetCode string) (string, error) {
@@ -287,24 +288,58 @@ func evaluateVocabPronunciation(targetWord, transcript, nativeCode, targetCode s
 		}
 	}
 
-	// Sound / character slice comparison (SpeechHab-style clarity indicator)
-	tRunes := []rune(strings.ToLower(cleanTarget))
-	sRunes := []rune(strings.ToLower(cleanSpoken))
-	parts := make([]VocabPart, 0, len(tRunes))
-	clearCount := 0
-	sSet := make(map[rune]bool, len(sRunes))
-	for _, r := range sRunes {
+	// Group base characters with trailing Unicode combining marks (e.g. Indic matras/halant) so chips render cleanly
+	splitGraphemes := func(txt string) []string {
+		var out []string
+		var cur strings.Builder
+		for _, r := range strings.ToLower(txt) {
+			if r == ' ' || r == '-' {
+				continue
+			}
+			if (unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) || unicode.Is(unicode.Me, r)) && cur.Len() > 0 {
+				cur.WriteRune(r)
+			} else {
+				if cur.Len() > 0 {
+					out = append(out, cur.String())
+					cur.Reset()
+				}
+				cur.WriteRune(r)
+			}
+		}
+		if cur.Len() > 0 {
+			out = append(out, cur.String())
+		}
+		return out
+	}
+
+	tClusters := splitGraphemes(cleanTarget)
+	sSpokenLower := strings.ToLower(cleanSpoken)
+	sSkelRunes := make(map[rune]bool)
+	for _, r := range consonantSkeleton(sSpokenLower) {
+		sSkelRunes[r] = true
+	}
+	sSet := make(map[rune]bool)
+	for _, r := range sSpokenLower {
 		sSet[r] = true
 	}
-	for _, r := range tRunes {
-		if r == ' ' || r == '-' {
-			continue
+
+	parts := make([]VocabPart, 0, len(tClusters))
+	clearCount := 0
+	for _, cl := range tClusters {
+		clSkel := consonantSkeleton(cl)
+		skelHit := len(clSkel) > 0
+		for _, sr := range clSkel {
+			if !sSkelRunes[sr] {
+				skelHit = false
+				break
+			}
 		}
-		if exactHit || sSet[r] {
+		baseRune := []rune(cl)[0]
+		if exactHit || strings.Contains(sSpokenLower, cl) || sSet[baseRune] || skelHit {
 			clearCount++
-			parts = append(parts, VocabPart{Text: string(r), Status: "clear"})
+			parts = append(parts, VocabPart{Text: cl, Status: "clear"})
 		} else {
-			parts = append(parts, VocabPart{Text: string(r), Status: "retry"})
+			parts = append(parts, VocabPart{Text: cl, Status: "retry"})
 		}
 	}
 

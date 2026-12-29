@@ -1,13 +1,13 @@
 <div align="center">
   <img src="frontend/public/logo.svg" alt="Vartalaap Logo" width="88" />
   <h1>Vartalaap</h1>
-  <p><strong>Speak under real pressure. Get rescued in your mother tongue. Level up by voice.</strong></p>
+  <p><strong>A voice-first multilingual skill gym across Indian cities with mid-freeze mother-tongue rescue, real-time web-grounded debates, and AI-judged City Townhall GD bubbles with live flag-word moderation.</strong></p>
   <p>
     <a href="https://vartalaap-tau.vercel.app"><strong>Live Demo (vartalaap-tau.vercel.app)</strong></a>
     &nbsp;·&nbsp;
     <a href="#how-to-use-it">How to Use</a>
     &nbsp;·&nbsp;
-    <a href="#how-everything-is-wired-simple-guide">How It Works</a>
+    <a href="#parallel-voice--ai-pipeline">Architecture</a>
     &nbsp;·&nbsp;
     <a href="#step-by-step-setup-guide">Setup Guide</a>
   </p>
@@ -15,6 +15,33 @@
     <em>Built under the <strong>Sarvam Year-End Hackathon</strong> · Track: <strong>Resolution 04 — Learn a New Skill</strong></em>
   </p>
 </div>
+
+---
+
+## Screenshots at a Glance
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/01-bento-hub.png" alt="Bento Skill Hub with Word of the Day and Basic-to-Advanced Language Path" /><br />
+      <strong>Bento Skill Hub, Word of the Day &amp; Basic → Advanced Path</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/02-city-map.png" alt="Clean Isometric City Map with Playable Rooms" /><br />
+      <strong>City-Adaptive Isometric Map (Zero Clutter Hotspots)</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/03-coach-rescue.png" alt="Native Mother-Tongue Coach Rescue and Word-by-Word Rehearsal" /><br />
+      <strong>Live Scene + Word-by-Word Native Coach Rescue</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/04-playground-townhall.png" alt="City Playground Glowing GD Bubbles and Townhall Leaderboard" /><br />
+      <strong>City Playground, Flag-Word Guard &amp; Townhall Leaderboard</strong>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -65,24 +92,46 @@ Vartalaap integrates **7 Sarvam AI products and Token Factory models**:
 
 ---
 
+## Parallel Voice & AI Pipeline
+
+Before diving into code, here is how one spoken turn stays low-latency: after `saaras:v4` transcribes your voice first, Vartalaap runs **Sarvam Prism** (confidence, hesitation, stance, or GD flag-word checks) **in parallel** with **Sarvam 105B** response generation and Wikipedia/News grounding before streaming back **Bulbul v4-flash** (or your Voice Twin) audio.
+
+```mermaid
+flowchart LR
+    U["Browser Mic / Text Fallback"] -->|Audio or Text| B["Go Server + ₹20/day Budget Guard"]
+    B -->|codemix STT| STT["Sarvam Saaras v4"]
+    STT -->|Hesitation / Script Check| G{"Stuck or Native Script?"}
+    G -->|Yes| C["Hint / Word-by-Word Native Coach"]
+    G -->|No| P["Parallel Fan-Out"]
+    P --> PRISM["Sarvam Prism: Composure, Stance & Flag Words"]
+    P --> CTX["Wikipedia + Google News RSS Grounding"]
+    P --> LLM["Sarvam 105B Conversations: NPC / Debate / GD Judge"]
+    PRISM --> M["Merge Score, Hearts & Response"]
+    CTX --> M
+    LLM --> M
+    C --> TTS["Bulbul v4-flash / Voice Twin MP3"]
+    M --> TTS
+    TTS -->|Audio + HUD Update| U
+```
+
 ## How Everything Is Wired (Simple Guide)
 
 Think of Vartalaap as **three simple layers talking to each other**:
 
 ```text
 [ Your Phone / Browser (React + Vite UI) ]
-   │  1. Captures your mic audio + sends your text/button actions
-   │     via HTTPS (/api/turn, /api/voice-turn, /api/gd-turn) or WebSocket (/api/ws)
+   │  1. Captures your mic audio (or quiet-mode text input if no mic is available)
+   │     via HTTPS (/api/turn, /api/voice-turn, /api/gd-turn, /api/vocab-check) or WS (/api/ws)
    ▼
 [ Go Server (backend/main.go) ]
    │  2. Checks per-user ₹20/day budget guard (budget.go) so no one drains credits
    │  3. Runs tasks in parallel for low latency:
-   │       • Calls Saaras v4 to understand what you spoke (even code-mixed Indian scripts)
+   │       • Calls Saaras v4 first so it transcribes what you spoke (even code-mixed Indian scripts)
    │       • Calls Wikipedia + Google News RSS (research.go) for fresh real-world facts
    │       • Calls Sarvam Prism to judge fluency, composure, or host Flag Words
    │       • Calls Sarvam 105B to generate the next conversational reply, Coach tip, or Judge score
-   │       • Calls Bulbul v4-flash (or your Voice Twin) to convert the reply into MP3 audio
-   │  4. Tracks City Playground rooms, turn sync & Townhall points (playground.go)
+   │       • Calls Bulbul v4-flash (or your Voice Twin, falling back silently to Bulbul) -> MP3 audio
+   │  4. Evaluates pronunciation via exact + Indic/Latin consonant-skeleton matching & tracks Playground state
    ▼
 [ Back to Your Browser ]
    └─ Streams voice audio + updates Hearts, Tug-of-War bar, Coach card, or Report Card!
