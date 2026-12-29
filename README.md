@@ -9,7 +9,7 @@
     &nbsp;·&nbsp;
     <a href="#parallel-voice--ai-pipeline">Architecture</a>
     &nbsp;·&nbsp;
-    <a href="#step-by-step-setup-guide">Setup Guide</a>
+    <a href="#quick-start--beginner-setup-guide">Setup Guide</a>
   </p>
   <p>
     <em>Built under the <strong>Sarvam Year-End Hackathon</strong> · Track: <strong>Resolution 04 — Learn a New Skill</strong></em>
@@ -146,104 +146,138 @@ Think of Vartalaap as **three simple layers talking to each other**:
 
 ---
 
-## Step-by-Step Setup Guide
+## Quick Start & Beginner Setup Guide
 
-### Prerequisites
-- **Go 1.24+** ([go.dev/dl](https://go.dev/dl/))
-- **Node.js 20+** and `npm` ([nodejs.org](https://nodejs.org/))
-- A **Sarvam AI API key** from [indus.sarvam.ai](https://indus.sarvam.ai/key-management) *(optional — if omitted, the backend runs in local offline demo fallback mode)*
+### Option A: Try Instantly (No Setup Required)
+Open **[https://vartalaap-tau.vercel.app](https://vartalaap-tau.vercel.app)** on your phone or laptop:
+- **No sign-up or login wall** — enter your name, city, mother tongue, and target language to start right away.
+- **No microphone? No problem** — every speaking screen, Word of the Day drill, and City Playground room includes a quiet-mode text box so anyone can test everything silently.
 
-### 1. Clone & Configure Environment
+---
 
+### Option B: Run on Your Own Computer (Beginner Step-by-Step)
+
+You only need **two free terminal windows** running side by side — one for the **Go backend** (brain) and one for the **React frontend** (screen).
+
+#### Step 1 — Install the Required Tools (One-Time)
+Download and install these three free tools using their default installers:
+1. **Git** — [git-scm.com/downloads](https://git-scm.com/downloads)
+2. **Go (1.24 or newer)** — [go.dev/dl](https://go.dev/dl/)
+3. **Node.js (20 or newer, includes `npm`)** — [nodejs.org](https://nodejs.org/)
+
+Open a new terminal (**PowerShell** on Windows, or **Terminal** on Mac/Linux) and make sure all three print a version number:
+```bash
+git --version
+go version
+node -v
+```
+*(If any command says "not found", close and reopen your terminal after installing.)*
+
+#### Step 2 — Download Vartalaap
+Run these two lines to download the project and step inside its folder:
 ```bash
 git clone https://github.com/yuvraj707sharma/Vartalaap.git
 cd Vartalaap
 ```
 
-Create `backend/.env` from `backend/.env.example`:
+#### Step 3 — Add Your Sarvam API Key *(Optional)*
+- **Want zero-config local demo mode?** Skip straight to **Step 4** — Vartalaap still boots and lets you click/speak through local fallback scenes without any API key.
+- **Want live Sarvam AI voices, speech recognition & grading?** Grab a free API key from [indus.sarvam.ai](https://indus.sarvam.ai/key-management), create your `.env` file, and paste your key:
 
-- **Windows (PowerShell):**
-  ```powershell
-  Copy-Item backend\.env.example backend\.env
-  ```
-- **macOS / Linux / VPS:**
-  ```bash
-  cp backend/.env.example backend/.env
+  - **Windows (PowerShell):**
+    ```powershell
+    Copy-Item backend\.env.example backend\.env
+    notepad backend\.env
+    ```
+  - **macOS / Linux:**
+    ```bash
+    cp backend/.env.example backend/.env
+    nano backend/.env
+    ```
+
+  Inside `backend/.env`, replace the placeholder with your real key and save:
+  ```env
+  SARVAM_API_KEY=sk_your_sarvam_key_here
+  PORT=8080
   ```
 
-Open `backend/.env` and add your key:
+<details>
+<summary>Optional environment variables (budget cap & Redis persistence)</summary>
+
+| Variable | Default | What it controls |
+| --- | --- | --- |
+| `USER_BUDGET_PAISE` | `2000` (`₹20.00`) | Daily Sarvam AI spend cap per visitor in paise |
+| `GLOBAL_BUDGET_PAISE` | `90000` (`₹900.00`) | Global credit safety pool across all demo traffic |
+| `BUDGET_WINDOW_HOURS` | `24` | Budget reset window in hours |
+| `QUOTA_SECRET` | Derived from API key | HMAC secret for signing the `v_quota` browser cookie |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Empty (in-memory) | Optional Redis persistence for City Playground presence & leaderboards |
+
+</details>
+
+#### Step 4 — Start the App (Open 2 Terminal Windows)
+
+**Terminal 1 — Start the Backend (keep this window open!):**
+```bash
+cd Vartalaap/backend
+go run .
+```
+Wait a few seconds until you see:
+> `Vartalaap Go server listening on :8080`
+> *(You can also double-check by opening [http://localhost:8080/api/health](http://localhost:8080/api/health) in your browser — it should show `"status":"ok"`.)*
+
+**Terminal 2 — Start the Frontend (open a brand-new terminal window):**
+```bash
+cd Vartalaap/frontend
+npm install
+npm run dev
+```
+*(Wait about 20–30 seconds the first time while `npm install` downloads packages.)* When ready, you will see:
+> `Local: http://localhost:5173/`
+
+#### Step 5 — Open & Start Speaking!
+1. Open **[http://localhost:5173](http://localhost:5173)** in **Chrome**, **Edge**, or **Safari**.
+2. Complete the 30-second onboarding (**Name → City → Mother Tongue → Target Language**).
+3. When the browser asks for **Microphone permission**, click **Allow** — then **Hold to Speak** (or hold **Spacebar** on a laptop, or toggle **Hands-Free**).
+   - *Testing quietly without a mic?* Click **"Type instead (No mic / Quiet mode)"** inside any scene or **"Type to Test"** inside Word of the Day.
+
+#### Quick Troubleshooting for Beginners
+- **"Failed to fetch" or AI isn't replying locally:** Check that **Terminal 1 (`go run .`)** is still open and didn't close with an error.
+- **Browser blocked my microphone:** Click the lock/tune icon next to `localhost:5173` in your address bar → set **Microphone** to **Allow** → reload the page.
+- **Port `8080` or `5173` already in use:** Stop the older terminal window with `Ctrl + C`, or set `PORT=8081` in `backend/.env`.
+
+---
+
+### Option C: Production Hosting (Linux / VPS, Mobile Server & Vercel)
+
+#### 1. Self-Hosting on macOS, Linux, or a Cloud VPS
+Build one zero-dependency Go binary + static React bundle:
+```bash
+# 1. Build backend binary
+cd backend
+go test -count=1 ./...
+go build -o vartalaap-server .
+./vartalaap-server
+
+# 2. Build frontend static files
+cd ../frontend
+npm install
+npm run build
+```
+Put `./vartalaap-server` behind **Nginx**, **Caddy**, or **Cloudflare Tunnel** over HTTPS so mobile microphones work outside `localhost`. If the frontend and backend sit on different domains, add `frontend/.env` before `npm run build`:
 ```env
-SARVAM_API_KEY=sk_your_sarvam_key_here
-PORT=8080
+VITE_API_BASE=https://your-backend-domain.com
+VITE_WS_BASE=wss://your-backend-domain.com
 ```
 
-| Optional Env Var | Default | Purpose |
-| --- | --- | --- |
-| `USER_BUDGET_PAISE` | `2000` (₹20.00) | Per-user daily Sarvam usage limit in paise |
-| `GLOBAL_BUDGET_PAISE` | `90000` (₹900.00) | Global safety pool across all demo traffic |
-| `BUDGET_WINDOW_HOURS` | `24` | Budget reset window in hours |
-| `QUOTA_SECRET` | Derived from API key | HMAC secret for signing the `v_quota` cookie |
-| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Empty (in-memory) | Optional Upstash Redis REST persistence for Playground presence |
-
----
-
-### 2. Run on Windows
-
-1. **Start the Go backend** in PowerShell Terminal 1:
-   ```powershell
-   cd backend
-   go run .
-   ```
-   Confirm `http://localhost:8080/api/health` returns `{"sarvamConfigured":true,"status":"ok","userBudgetInr":20}`.
-2. **Start the React/Vite frontend** in PowerShell Terminal 2:
-   ```powershell
-   cd frontend
-   npm install
-   npm run dev
-   ```
-3. Open **http://localhost:5173** in Chrome or Edge and allow Microphone permission.
-
----
-
-### 3. Run on macOS / Linux / Any VPS or Cloud Machine
-
-1. **Build and run the Go backend** (single standalone binary with zero runtime dependencies):
-   ```bash
-   cd backend
-   go test -count=1 ./...
-   go build -o vartalaap-server .
-   ./vartalaap-server
-   ```
-   *(On a VPS, put `./vartalaap-server` behind Nginx/Caddy/Cloudflare Tunnel over HTTPS so browser microphones work on all mobile and desktop browsers.)*
-2. **Build the frontend static bundle** (or run `npm run dev` locally):
-   ```bash
-   cd ../frontend
-   npm install
-   npm run build
-   ```
-   If hosting frontend & backend on different domains, create `frontend/.env` before `npm run build`:
-   ```env
-   VITE_API_BASE=https://your-backend-domain.com
-   VITE_WS_BASE=wss://your-backend-domain.com
-   ```
-
----
-
-### 4. Personal Mobile Phone Server (Moto C Plus Edge Hosting)
-
-In addition to the Vercel deployment (`vercel.json`), I currently deploy and run the Go backend directly on my own **Moto C Plus mobile phone** as a personal lightweight Linux/ARMv7 edge server — proving how fast and resource-friendly a zero-dependency Go binary + WebP frontend can be compared to sleeping free-tier cloud dynos.
-
-To cross-compile the exact static ARMv7 binary for a phone or low-RAM Linux/ARM device:
+#### 2. Personal Mobile Phone Server (Moto C Plus Edge Hosting)
+Alongside Vercel (`vercel.json`), I run the Go backend directly on my own **Moto C Plus mobile phone** as a lightweight Linux/ARMv7 edge server — showing how nimble a single static Go binary + WebP frontend is compared to cold-starting free-tier dynos:
 ```bash
 cd backend
 GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/vartalaap-arm7 .
 ```
-Transfer `dist/vartalaap-arm7` and `backend/.env` to the device, mark executable (`chmod +x vartalaap-arm7`), start `./vartalaap-arm7`, and expose port `8080` securely via HTTPS (e.g., Cloudflare Tunnel).
+Copy `dist/vartalaap-arm7` and `backend/.env` to the device, run `chmod +x vartalaap-arm7 && ./vartalaap-arm7`, and expose port `8080` over HTTPS (e.g., Cloudflare Tunnel).
 
----
-
-### Vercel Single-Origin Deployment
-
+#### 3. Vercel Single-Origin Deployment
 [`vercel.json`](vercel.json) maps `/api/(.*)` to `backend/main.go` and `/(.*)` to `frontend`:
 ```bash
 vercel env add SARVAM_API_KEY production
@@ -255,8 +289,8 @@ vercel --prod
 ## Future Scope
 
 - **Native Mobile App:** Package Vartalaap as a dedicated **mobile app** (Android first, with smooth background audio, haptic feedback, and offline Saved Phrases review).
-- **Deeper Gamification Loop:** Right now Vartalaap includes foundational game mechanics (3 Confidence Hearts, Flow Combos, Rank Tiers, 1–3★ Mastery, Debate Tug-of-War, and City Playground points), and we are actively expanding the **gamification** layer — daily speaking streaks, city challenges, unlockable practice badges, and richer real-time competitive rounds so practicing feels genuinely addictive.
-- **Live Multi-User City Playground Sync & Voice-First Polish:** Replace seeded City Playground starter data with fully persisted multi-device database rooms/leaderboards, refine strict press-and-hold vs. Hands-Free VAD mic behavior, and make the Native Coach speak its guidance aloud immediately upon tapping **Coach**.
+- **Deeper Gamification Loop:** Expand Vartalaap's core game mechanics (3 Confidence Hearts, Flow Combos, Rank Tiers, 1–3★ Mastery, Debate Tug-of-War, and City Playground points) with daily speaking streaks, city challenges, unlockable practice badges, and richer real-time competitive rounds.
+- **Persistent Cross-Device Sync:** Connect real-time multi-device WebSockets and persistent cloud database storage for global City Playground rooms and verified Townhall leaderboards.
 
 ---
 
