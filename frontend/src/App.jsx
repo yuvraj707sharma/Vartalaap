@@ -132,6 +132,10 @@ export default function App() {
       if (
         !nudgedThisSessionRef.current &&
         !activeLocation &&
+        !activeBubble &&
+        !showSavedModal &&
+        !topicModule &&
+        !showGuide &&
         profile.completedIds.length >= 1 &&
         Date.now() - sessionStartRef.current >= REAL_LIFE_MINUTES_MS
       ) {
@@ -140,7 +144,7 @@ export default function App() {
       }
     }, 15000);
     return () => clearInterval(interval);
-  }, [activeLocation, profile.completedIds.length]);
+  }, [activeBubble, activeLocation, profile.completedIds.length, showGuide, showSavedModal, topicModule]);
 
   useEffect(() => {
     if (!profile.onboarded || activeView !== 'jaipur') return undefined;
@@ -296,11 +300,18 @@ export default function App() {
 
   const handleBackToShell = useCallback(() => {
     setActiveLocation(null);
-    if (!nudgedThisSessionRef.current && profile.completedIds.length >= 2) {
+    if (
+      !nudgedThisSessionRef.current &&
+      !activeBubble &&
+      !showSavedModal &&
+      !topicModule &&
+      !showGuide &&
+      profile.completedIds.length >= 2
+    ) {
       nudgedThisSessionRef.current = true;
       setTimeout(() => setShowRealLifeNudge(true), 450);
     }
-  }, [profile.completedIds.length]);
+  }, [activeBubble, profile.completedIds.length, showGuide, showSavedModal, topicModule]);
 
   const handleResetToday = () => {
     nudgedThisSessionRef.current = false;

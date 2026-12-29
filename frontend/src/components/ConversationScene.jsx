@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -58,6 +58,105 @@ function formatTimer(sec) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function SessionClock({ running }) {
+  const [elapsedSec, setElapsedSec] = useState(0);
+  useEffect(() => {
+    if (!running) return undefined;
+    const t = setInterval(() => setElapsedSec((prev) => prev + 1), 1000);
+    return () => clearInterval(t);
+  }, [running]);
+  return <span>{formatTimer(elapsedSec)}</span>;
+}
+
+const COACH_INIT = {
+  phase: 'idle', // 'idle' | 'hint' | 'rehearsal' | 'solo' | 'completed'
+  step: 0,
+  helpLevel: 0,
+  mustRepeatSolo: false,
+  rehearsalTarget: '',
+  rehearsalAttempts: 0,
+  hintText: '',
+  tutorPopup: null,
+  coachPraiseMsg: '',
+  completed: false,
+  reportCard: null,
+};
+
+function coachReducer(state, action) {
+  switch (action.type) {
+    case 'SHOW_HINT':
+      return {
+        ...state,
+        phase: 'hint',
+        hintText: action.hintText,
+        helpLevel: action.nextHelpLevel ?? 1,
+        tutorPopup: null,
+        coachPraiseMsg: '',
+      };
+    case 'SHOW_TUTOR': {
+      const nextTarget = action.targetLine || '';
+      const isRetry = Boolean(action.rehearsalActive && !action.rehearsalPassed && state.rehearsalTarget);
+      return {
+        ...state,
+        phase: 'rehearsal',
+        hintText: '',
+        coachPraiseMsg: '',
+        mustRepeatSolo: false,
+        helpLevel: action.nextHelpLevel ?? 2,
+        rehearsalTarget: nextTarget,
+        rehearsalAttempts: isRetry ? state.rehearsalAttempts + 1 : 0,
+        tutorPopup: action.tutorPopup,
+      };
+    }
+    case 'COACH_PRAISE':
+      return {
+        ...state,
+        phase: 'solo',
+        hintText: '',
+        tutorPopup: null,
+        rehearsalTarget: '',
+        rehearsalAttempts: 0,
+        mustRepeatSolo: true,
+        helpLevel: 0,
+        coachPraiseMsg: action.coachPraiseMsg,
+      };
+    case 'NPC_TURN':
+      return {
+        ...state,
+        phase: action.completed ? 'completed' : 'idle',
+        step: action.nextStep ?? state.step + 1,
+        hintText: '',
+        tutorPopup: null,
+        rehearsalTarget: '',
+        rehearsalAttempts: 0,
+        coachPraiseMsg: '',
+        mustRepeatSolo: false,
+        helpLevel: 0,
+        completed: Boolean(action.completed) || state.completed,
+        reportCard: action.reportCard ?? state.reportCard,
+      };
+    case 'CLEAR_POPUP_ON_SOLO_MIC':
+      return { ...state, tutorPopup: null };
+    case 'CLOSE_TUTOR':
+      return { ...state, phase: 'idle', tutorPopup: null, rehearsalTarget: '', rehearsalAttempts: 0 };
+    case 'PREPARE_COACH_ESCALATION':
+      return { ...state, rehearsalTarget: '', rehearsalAttempts: 0 };
+    case 'FORCE_SOLO':
+      return {
+        ...state,
+        phase: 'solo',
+        tutorPopup: null,
+        rehearsalTarget: '',
+        rehearsalAttempts: 0,
+        mustRepeatSolo: true,
+      };
+    case 'RESET_SCENE':
+      return { ...COACH_INIT };
+    default:
+      return state;
+  }
 }
 
 function renderDiffWords(beforeText = '', afterText = '') {
@@ -121,19 +220,23 @@ export default function ConversationScene({
   activeSpeakerRef.current = activeSpeaker;
   const panelSeqRef = useRef(0);
   const idleNudgeCountRef = useRef(0);
-  const [step, setStep] = useState(0);
-  const [helpLevel, setHelpLevel] = useState(0);
-  const [mustRepeatSolo, setMustRepeatSolo] = useState(false);
-  const [rehearsalTarget, setRehearsalTarget] = useState('');
-  const [rehearsalAttempts, setRehearsalAttempts] = useState(0);
+  const [coachState, dispatchCoach] = useReducer(coachReducer, COACH_INIT);
+  const {
+    step,
+    helpLevel,
+    mustRepeatSolo,
+    rehearsalTarget,
+    rehearsalAttempts,
+    hintText,
+    tutorPopup,
+    coachPraiseMsg,
+    completed,
+    reportCard,
+  } = coachState;
   const rehearsalTargetRef = useRef('');
   rehearsalTargetRef.current = rehearsalTarget;
-  const [coachPraiseMsg, setCoachPraiseMsg] = useState('');
   const [quizAnswers, setQuizAnswers] = useState({});
   const [visualFlow, setVisualFlow] = useState(location.visualFlow || null);
-  const [hintText, setHintText] = useState('');
-  const [tutorPopup, setTutorPopup] = useState(null);
-  const [reportCard, setReportCard] = useState(null);
   const [composure, setComposure] = useState(80);
   const [stanceSignal, setStanceSignal] = useState('composed');
   const [hearts, setHearts] = useState(3);
@@ -144,14 +247,12 @@ export default function ConversationScene({
   const hadRescueRef = useRef(false);
   const sessionXpRef = useRef(0);
   sessionXpRef.current = sessionXp;
-  const [completed, setCompleted] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
   const [isSpeakingNpc, setIsSpeakingNpc] = useState(false);
   const [audioFirst, setAudioFirst] = useState(false);
   const [ambienceOn, setAmbienceOn] = useState(false);
   const [showBullets, setShowBullets] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
   const [revealedMsgs, setRevealedMsgs] = useState({});
   const [handsFree, setHandsFree] = useState(false);
   const [docContext, setDocContext] = useState('');
@@ -166,6 +267,7 @@ export default function ConversationScene({
   const turnCount = messages.filter((m) => m.role === 'user').length;
 
   const docInputRef = useRef(null);
+  const turnAbortRef = useRef(null);
 
   const mediaRecorderRef = useRef(null);
   const chunksRef = useRef([]);
@@ -379,12 +481,6 @@ export default function ConversationScene({
     tutorPopup,
   ]);
 
-  useEffect(() => {
-    if (completed) return undefined;
-    const t = setInterval(() => setElapsedSec((prev) => prev + 1), 1000);
-    return () => clearInterval(t);
-  }, [completed]);
-
   const toggleAmbience = () => {
     if (ambienceOn) {
       stopStageAmbience();
@@ -399,6 +495,8 @@ export default function ConversationScene({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, hintText, tutorPopup, reportCard]);
 
+  useEffect(() => () => turnAbortRef.current?.abort(), []);
+
   const applyTurnResponse = useCallback(
     (data, { skipAudio = false } = {}) => {
       if (typeof data.composureScore === 'number' && data.composureScore > 0) {
@@ -410,10 +508,7 @@ export default function ConversationScene({
 
       if (data.mode === 'hint') {
         const clue = data.hintText || `Try speaking one polite sentence in ${targetSpec.name}.`;
-        setHintText(clue);
-        setHelpLevel(data.nextHelpLevel ?? 1);
-        setTutorPopup(null);
-        setCoachPraiseMsg('');
+        dispatchCoach({ type: 'SHOW_HINT', hintText: clue, nextHelpLevel: data.nextHelpLevel ?? 1 });
         setCombo(0);
         setStatusNote('Quick spoken hint — hold Mic and try again!');
         if (!skipAudio && clue) {
@@ -424,20 +519,21 @@ export default function ConversationScene({
         setCombo(0);
         setHearts((h) => Math.max(0, h - 1));
         playStrikeBuzzer();
-        setHintText('');
-        setCoachPraiseMsg('');
-        setMustRepeatSolo(false);
-        setHelpLevel(data.nextHelpLevel ?? 2);
         const targetLine = data.rehearsalTarget || data.suggestedEnglish || '';
         const isRetry = Boolean(data.rehearsalActive && !data.rehearsalPassed && rehearsalTargetRef.current);
-        setRehearsalAttempts((prev) => (isRetry ? prev + 1 : 0));
-        setRehearsalTarget(targetLine);
-        setTutorPopup({
-          tutorHindi: data.tutorHindi,
-          suggestedEnglish: data.suggestedEnglish,
-          wordByWord: data.wordByWord || [],
-          wordStatus: data.wordStatus || [],
-          rehearsalRetry: isRetry,
+        dispatchCoach({
+          type: 'SHOW_TUTOR',
+          targetLine,
+          nextHelpLevel: data.nextHelpLevel ?? 2,
+          rehearsalActive: data.rehearsalActive,
+          rehearsalPassed: data.rehearsalPassed,
+          tutorPopup: {
+            tutorHindi: data.tutorHindi,
+            suggestedEnglish: data.suggestedEnglish,
+            wordByWord: data.wordByWord || [],
+            wordStatus: data.wordStatus || [],
+            rehearsalRetry: isRetry,
+          },
         });
         setStatusNote(`Practicing with ${coachSpec.name} Coach — hold Mic & repeat word by word!`);
         if (data.suggestedEnglish && onAutoCapturePhrase) {
@@ -457,27 +553,15 @@ export default function ConversationScene({
         setSessionXp((x) => x + 15);
         setXpPopup('+15 XP Comeback!');
         setTimeout(() => setXpPopup(null), 1700);
-        setHintText('');
-        setTutorPopup(null);
-        setRehearsalTarget('');
-        setRehearsalAttempts(0);
-        setMustRepeatSolo(true);
-        setHelpLevel(0);
-        setCoachPraiseMsg(data.tutorHindi || 'Great job! Now say it directly to them on your own!');
+        dispatchCoach({
+          type: 'COACH_PRAISE',
+          coachPraiseMsg: data.tutorHindi || 'Great job! Now say it directly to them on your own!',
+        });
         setStatusNote('Coach praised you! Now hold Mic and say it directly without help.');
         if (!skipAudio && data.tutorHindi) {
           playServerOrFetchVoice(data.tutorHindi, 'tutor', effectiveNativeLang, data);
         }
       } else {
-        setHintText('');
-        setTutorPopup(null);
-        setRehearsalTarget('');
-        setRehearsalAttempts(0);
-        setCoachPraiseMsg('');
-        setMustRepeatSolo(false);
-        setHelpLevel(0);
-
-        // Award fluent turn XP + Flow Combo
         if (!data.completed) {
           const nextCombo = data.stanceSignal === 'caved' ? 0 : combo + 1;
           setCombo(nextCombo);
@@ -511,14 +595,10 @@ export default function ConversationScene({
             speakerRole: nextSpeaker.role,
           },
         ]);
-        setStep(data.nextStep ?? step + 1);
-        if (!skipAudio) {
-          playServerOrFetchVoice(reply, 'npc', npcReplyLang, data, nextSpeaker);
-        }
 
+        let nextReportCard = null;
         if (data.completed && !completedSentRef.current) {
           completedSentRef.current = true;
-          setCompleted(true);
           stopStageAmbience();
           setAmbienceOn(false);
           playApplauseBurst();
@@ -527,13 +607,24 @@ export default function ConversationScene({
           const earnedStars = finalComposure >= 75 && !hadRescueRef.current ? 3 : finalComposure >= 75 ? 2 : 1;
           const totalXp = sessionXpRef.current + earnedStars * 15;
           setSessionXp(totalXp);
-          setReportCard({ ...(data.reportCard || {}), earnedStars, totalXp });
+          nextReportCard = { ...(data.reportCard || {}), earnedStars, totalXp };
           setStatusNote('Session complete! Check your Report Card below.');
           onComplete(location.id, data.reportCard?.realLifeTask, totalXp, earnedStars);
         } else if (data.isSurprise) {
           setStatusNote(`Surprise twist! Respond naturally in ${targetSpec.name}.`);
         } else {
           setStatusNote('Your turn — keep the conversation flowing!');
+        }
+
+        dispatchCoach({
+          type: 'NPC_TURN',
+          nextStep: data.nextStep ?? step + 1,
+          completed: Boolean(data.completed),
+          reportCard: nextReportCard,
+        });
+
+        if (!skipAudio) {
+          playServerOrFetchVoice(reply, 'npc', npcReplyLang, data, nextSpeaker);
         }
       }
     },
@@ -638,10 +729,15 @@ export default function ConversationScene({
       setIsThinking(true);
       setStatusNote(finishSession ? 'Preparing your Report Card...' : isRehearsal ? 'Coach checking your pronunciation...' : 'Replying...');
 
+      turnAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      turnAbortRef.current = ctrl;
+
       try {
         const res = await fetch(`${API_BASE}/api/turn`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
           body: JSON.stringify({
             sceneId: location.id,
             userName: profile?.name || '',
@@ -676,9 +772,12 @@ export default function ConversationScene({
           return;
         }
         applyTurnResponse(data);
-      } catch {
-        setStatusNote('Connection issue — please try speaking again.');
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          setStatusNote('Connection issue — please try speaking again.');
+        }
       } finally {
+        if (turnAbortRef.current === ctrl) turnAbortRef.current = null;
         setIsThinking(false);
       }
     },
@@ -711,6 +810,10 @@ export default function ConversationScene({
       const isRehearsal = Boolean(rehearsalTarget);
       setIsThinking(true);
       setStatusNote(isRehearsal ? 'Coach checking your speech word by word...' : 'Understanding & replying...');
+
+      turnAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      turnAbortRef.current = ctrl;
 
       try {
         const form = new FormData();
@@ -751,6 +854,7 @@ export default function ConversationScene({
 
         const res = await fetch(`${API_BASE}/api/voice-turn`, {
           method: 'POST',
+          signal: ctrl.signal,
           body: form,
         });
         const data = await res.json();
@@ -763,9 +867,12 @@ export default function ConversationScene({
           setMessages((prev) => [...prev, { role: 'user', text: finalTranscript }]);
         }
         applyTurnResponse(data);
-      } catch {
-        setStatusNote('Connection issue — please try speaking again.');
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          setStatusNote('Connection issue — please try speaking again.');
+        }
       } finally {
+        if (turnAbortRef.current === ctrl) turnAbortRef.current = null;
         setIsThinking(false);
       }
     },
@@ -800,7 +907,7 @@ export default function ConversationScene({
     streamPlayerRef.current = null;
     setIsSpeakingNpc(false);
     if (mustRepeatSolo) {
-      setTutorPopup(null);
+      dispatchCoach({ type: 'CLEAR_POPUP_ON_SOLO_MIC' });
     }
     unlockVoiceAudio();
     playMicChime('start');
@@ -1111,24 +1218,19 @@ export default function ConversationScene({
   const handleNeedHintOrCoach = () => {
     if (isThinking || completed) return;
     unlockVoiceAudio();
-    setRehearsalTarget('');
-    setRehearsalAttempts(0);
+    dispatchCoach({ type: 'PREPARE_COACH_ESCALATION' });
     submitTurn('', 3200, 0);
   };
 
   const handleEscalateToCoach = () => {
     if (isThinking || completed) return;
     unlockVoiceAudio();
-    setRehearsalTarget('');
-    setRehearsalAttempts(0);
+    dispatchCoach({ type: 'PREPARE_COACH_ESCALATION' });
     submitTurn('', 3200, 1);
   };
 
   const handlePracticeSolo = () => {
-    setTutorPopup(null);
-    setRehearsalTarget('');
-    setRehearsalAttempts(0);
-    setMustRepeatSolo(true);
+    dispatchCoach({ type: 'FORCE_SOLO' });
     setStatusNote('Now say it yourself directly to them! Hold Mic or Space.');
   };
 
@@ -1178,10 +1280,7 @@ export default function ConversationScene({
         data.feynmanMisconception ||
           'Wait — does that still work if all assumptions change?'
       );
-      setStep(0);
-      setHelpLevel(0);
-      setHintText('');
-      setTutorPopup(null);
+      dispatchCoach({ type: 'RESET_SCENE' });
       setMessages([{
         role: 'npc',
         text: data.openingQuestion,
@@ -1245,7 +1344,7 @@ export default function ConversationScene({
             </span>
             <span className="scene-timer-pill" title="Live session timer">
               <Clock size={12} />
-              <span>{formatTimer(elapsedSec)}</span>
+              <SessionClock running={!completed} />
               <span className="scene-turn-tag">
                 {completed ? 'Completed' : `Turn ${turnCount}`}
               </span>
@@ -1570,10 +1669,7 @@ export default function ConversationScene({
                         <button
                           type="button"
                           className="tutor-popup__close"
-                          onClick={() => {
-                            setTutorPopup(null);
-                            setRehearsalTarget('');
-                          }}
+                          onClick={() => dispatchCoach({ type: 'CLOSE_TUTOR' })}
                           aria-label="Close coach"
                         >
                           <X size={15} />

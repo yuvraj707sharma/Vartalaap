@@ -69,27 +69,28 @@ export default function GDBubbleRoom({ bubble, profile, onAwardPoints, onBack })
 
   useEffect(() => () => stopVoice(), []);
 
-  // Poll bubble turns every 3.5s so peers in the same room sync cleanly without external DB dependencies
+  // Poll bubble turns every 3.5s while active & visible so peers stay synced without stomping live submits
   const syncTurns = useCallback(async () => {
-    if (!bubble?.id) return;
+    if (!bubble?.id || kicked || verdict || isSubmitting || document.hidden) return;
     const data = await fetchBubbleTurns(API_BASE, bubble.id);
     if (Array.isArray(data?.turns) && data.turns.length > 0) {
       setTurns((prev) => {
         const welcome = prev[0];
-        const merged = [welcome, ...data.turns];
-        return merged;
+        if (data.turns.length < prev.length - 1) return prev;
+        return [welcome, ...data.turns];
       });
     }
     if (data?.scores && Object.keys(data.scores).length > 0) {
       setScores((prev) => ({ ...prev, ...data.scores }));
     }
-  }, [bubble?.id]);
+  }, [bubble?.id, isSubmitting, kicked, verdict]);
 
   useEffect(() => {
+    if (kicked || verdict) return undefined;
     syncTurns();
     const timer = setInterval(syncTurns, 3500);
     return () => clearInterval(timer);
-  }, [syncTurns]);
+  }, [kicked, syncTurns, verdict]);
 
   const handleTurnResult = useCallback(
     async (data) => {

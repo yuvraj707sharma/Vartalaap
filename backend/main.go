@@ -2651,9 +2651,8 @@ func handleDocParse(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "missing Document AI job_id"})
 		return
 	}
-	debitSarvamBudget(w, r, docParseCostPaise)
 
-	// 2. Poll Document AI job status briefly
+	// 2. Poll Document AI job status briefly (charge budget only after parse completes)
 	status := "pending"
 	for i := 0; i < 36; i++ {
 		time.Sleep(450 * time.Millisecond)
@@ -2759,6 +2758,7 @@ Return ONLY valid JSON:
 		plan.Goal = "Teach your notes clearly and catch the mistake"
 	}
 
+	debitSarvamBudget(w, r, docParseCostPaise)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"extractedText":        extracted,
 		"topicTitle":           plan.TopicTitle,
