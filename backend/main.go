@@ -1594,11 +1594,17 @@ Return ONLY valid JSON:
 		phaseHint = fmt.Sprintf("You are %s (%s). React briefly to what the speaker just explained and ask ONE pointed, realistic audience question grounded in their pitch and the live context!", personaName, personaRole)
 		isSurprise = reqData.Step == 1
 	} else if reqData.SceneID == "learn_skill" {
+		stageGoal := "STEP 1 (Core Idea): Teach what the concept actually is and why it exists in simple terms using ONE everyday Indian analogy, then ask them to explain that core idea back in 1 line."
+		if reqData.Step == 1 {
+			stageGoal = "STEP 2 (How It Works Under the Hood): Briefly confirm or gently fix their Step 1 answer in 1 short sentence (NEVER repeat Step 1's definition!), then teach the concrete step-by-step mechanism/workflow behind it, and end with a quick 'what happens next?' question."
+		} else if reqData.Step >= 2 {
+			stageGoal = "STEP 3 (Real-World Edge Case): Briefly react to their answer, then introduce one realistic tricky case, failure, or limitation (never repeating earlier analogies verbatim), and challenge them with a 'what would you do / what happens if...' '?' twist."
+		}
 		vagueNote := ""
 		if isVagueLearnAnswer(userPrompt) {
-			vagueNote = " Their last answer was vague. Do NOT teach a new chapter. Ask one twist they must explain back, in 1-2 short sentences."
+			vagueNote = " Since they just said they're ready or gave a tiny reply, DO NOT lecture or skip explanation—immediately teach this step clearly in plain language and ask 1 concrete check question."
 		}
-		phaseHint = fmt.Sprintf("You are %s, teaching %q in %s with ONE Indian analogy. At most 2 spoken sentences, under 40 words. No lecture. No MCQ. End with a '?' twist they answer in their own words.%s", personaName, reqData.CustomTopic, nativeLang.Name, vagueNote)
+		phaseHint = fmt.Sprintf("You are %s teaching %q in %s. %s Keep it to 2-3 punchy spoken sentences (<= 65 words). Never end without a concrete '?' check question.%s", personaName, reqData.CustomTopic, nativeLang.Name, stageGoal, vagueNote)
 	} else if reqData.SceneID == "lang_path" {
 		fade := "They are early in this beat: you may give ONE short target phrase in quotes."
 		if reqData.CleanStreak == 1 {
@@ -1624,18 +1630,27 @@ You are a sharp language coach inside this scene. NEVER let broken grammar slide
 Check the learner's latest line for grammar slips, wrong tense ("yesterday I am go"), missing helper/preposition ("I doing UPI", "I want ask"), or fillers/rambling:
 - Short natural answers ("Yes please", "Iced tea", "By UPI", "Sure") -> fluent! Set coachBreak:false and reply as the character.
 - Unnatural/broken grammar or ramble -> MUST set coachBreak:true, leave npcReply:"", write 2 short sentences in %s in coachAside (acknowledge what they meant, name the one grammar fix, and ask them to repeat upgradeLine), and put ONE crisp, grammatically natural phrase (<= 12 words) in %s in upgradeLine. Never give fake praise when grammar was broken.`, nativeLang.Name, targetLang.Name)
+	if reqData.SceneID == "learn_skill" {
+		jsonShape = `{"npcReply":"...","shouldComplete":false}`
+		coachRule = ` TEACHING QUALITY GATE: Do NOT judge English grammar in Learn a Skill! Focus strictly on whether the learner understood the concept. Always populate "npcReply" cleanly in conversational mother tongue, progressing forward step by step without repeating earlier lines.`
+	}
 
 	recallNote := ""
 	if priorUser := recallWeakness(reqData.History, nativeLang, targetLang, reqData.SceneID); priorUser != "" && reqData.TurnCount >= 3 && reqData.TurnCount%3 == 0 {
 		recallNote = fmt.Sprintf(" PERSONAL RECALL (required this turn): earlier they stumbled on %q. Before any new idea, ask them to handle that exact slip once, in one short question.", priorUser)
 	}
 
+	sentenceRule := "Keep npcReply to at most 2 short sentences."
+	if reqData.SceneID == "learn_skill" {
+		sentenceRule = "Keep npcReply to 2-3 clear spoken sentences (max 65 words)."
+	}
+
 	sys := fmt.Sprintf(`%s
 Variation seed: %d | Turn %d. The learner just said: %q.%s
 %s
 %s%s
-Speak strictly in %s (never switch away unless the persona rule specifies %s). Keep npcReply to at most 2 short sentences.
-Return ONLY valid JSON: %s`, brief, reqData.SessionSeed, reqData.TurnCount, userPrompt, recallNote, phaseHint, finishInstruction, coachRule, replyLangName, nativeLang.Name, jsonShape)
+Speak strictly in %s (never switch away unless the persona rule specifies %s). %s
+Return ONLY valid JSON: %s`, brief, reqData.SessionSeed, reqData.TurnCount, userPrompt, recallNote, phaseHint, finishInstruction, coachRule, replyLangName, nativeLang.Name, sentenceRule, jsonShape)
 
 	fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
 	fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
@@ -1660,30 +1675,39 @@ Return ONLY valid JSON: %s`, brief, reqData.SessionSeed, reqData.TurnCount, user
 		}
 		parsed.NpcReply = cleanPlain
 	}
-	if parsed.CoachBreak && strings.TrimSpace(parsed.UpgradeLine) != "" {
-		aside := clampSpoken(firstNonEmpty(parsed.CoachAside, parsed.NpcReply), 2, 40)
-		line := clampSpoken(parsed.UpgradeLine, 1, 14)
-		return &TurnResponse{
-			Mode:             "upgrade",
-			TutorHindi:       aside,
-			SuggestedEnglish: line,
-			WordByWord:       []WordHint{{Phrase: line, Meaning: "say this once"}},
-			RehearsalActive:  true,
-			RehearsalTarget:  line,
-			NextHelpLevel:    0,
-			NextStep:         reqData.Step,
-			ComposureScore:   58,
-			StanceSignal:     "needs_rescue",
-			SpeakerName:      "Coach",
-			SpeakerGender:    "female",
-			SpeakerRole:      "tutor",
-			Engine:           "sarvam",
-		}, nil
+	if parsed.CoachBreak {
+		if strings.TrimSpace(parsed.UpgradeLine) != "" {
+			aside := clampSpoken(firstNonEmpty(parsed.CoachAside, parsed.NpcReply), 2, 40)
+			line := clampSpoken(parsed.UpgradeLine, 1, 14)
+			return &TurnResponse{
+				Mode:             "upgrade",
+				TutorHindi:       aside,
+				SuggestedEnglish: line,
+				WordByWord:       []WordHint{{Phrase: line, Meaning: "say this once"}},
+				RehearsalActive:  true,
+				RehearsalTarget:  line,
+				NextHelpLevel:    0,
+				NextStep:         reqData.Step,
+				ComposureScore:   58,
+				StanceSignal:     "needs_rescue",
+				SpeakerName:      "Coach",
+				SpeakerGender:    "female",
+				SpeakerRole:      "tutor",
+				Engine:           "sarvam",
+			}, nil
+		}
+		if strings.TrimSpace(parsed.NpcReply) == "" && strings.TrimSpace(parsed.CoachAside) != "" {
+			parsed.NpcReply = strings.TrimSpace(parsed.CoachAside)
+		}
 	}
 	if strings.TrimSpace(parsed.NpcReply) == "" {
 		return nil, fmt.Errorf("empty npc reply")
 	}
-	parsed.NpcReply = clampSpoken(parsed.NpcReply, 2, 42)
+	if reqData.SceneID == "learn_skill" {
+		parsed.NpcReply = clampSpoken(parsed.NpcReply, 3, 68)
+	} else {
+		parsed.NpcReply = clampSpoken(parsed.NpcReply, 2, 42)
+	}
 
 	if allowNaturalFinish && parsed.ShouldComplete {
 		// Upgrade cleanly into final report card

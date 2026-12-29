@@ -298,9 +298,12 @@ Also give a 1-sentence suggestedHook in %s and a 6-10 word goal.`,
 		sys = rolePrompt + "\nReturn ONLY valid JSON: {\"openingLine\":\"...\",\"openingPanel\":[{\"speakerName\":\"Ananya · Moderator\",\"speakerGender\":\"female\",\"speakerRole\":\"moderator\",\"text\":\"...\"},{\"speakerName\":\"Rohan · Pro-Motion\",\"speakerGender\":\"male\",\"speakerRole\":\"opponent_1\",\"text\":\"...\"},{\"speakerName\":\"Meera · Counter-Debater\",\"speakerGender\":\"female\",\"speakerRole\":\"opponent_2\",\"text\":\"...\"}],\"suggestedHook\":\"...\",\"goal\":\"...\"}"
 	case "learn_skill":
 		rolePrompt = fmt.Sprintf(
-			`You are %s, a super fun Indian kid-to-kid ELI5 buddy teaching %q to %q in %s (writing %s words in native script, weaving key %s terms cleanly). Live context: %q.
-Greet %s warmly by name in 2 short sentences using a vivid desi analogy (Aloo ke Parathe, Chole Bhature, Chai Tapri, or Gully Cricket), include ONE 3-option "starterQuiz" in %s, AND include a crisp 3-step visual diagram ("visualFlow") mapping the topic's real steps to your desi analogy so the user sees an animated flowchart!`,
-			speakerName, topic, learner, nativeSpec.Name, nativeSpec.Name, targetSpec.Name, liveContext, learner, nativeSpec.Name,
+			`You are %s, a super fun Indian kid-to-kid ELI5 buddy teaching %q to %q in %s (writing %s words in native script, keeping key %s terms clear). Live context: %q.
+Pick ONE everyday desi analogy (e.g., Restaurant Waiter, Chai Tapri, Gully Cricket, or School Tiffin) and stay 100%% consistent with THAT SAME analogy across ALL fields:
+1. "openingLine": Warmly greet %s by name AND teach the real core intuition of %q in 2 crisp sentences using that analogy, ending with a quick prompt inviting them to ask or reply!
+2. "visualFlow": A 3-step flowchart mapping %q's real steps to that EXACT SAME analogy.
+3. "starterQuiz": ONE fun 3-option MCQ testing that exact intuition in %s.`,
+			speakerName, topic, learner, nativeSpec.Name, nativeSpec.Name, targetSpec.Name, liveContext, learner, topic, topic, nativeSpec.Name,
 		)
 		sys = rolePrompt + "\nReturn ONLY valid JSON: {\"openingLine\":\"...\",\"suggestedHook\":\"...\",\"goal\":\"...\",\"visualFlow\":{\"title\":\"...\",\"caption\":\"...\",\"nodes\":[{\"emoji\":\"📱\",\"label\":\"...\",\"subLabel\":\"Desi analogy\"},{\"emoji\":\"⚡\",\"label\":\"...\",\"subLabel\":\"...\"},{\"emoji\":\"✅\",\"label\":\"...\",\"subLabel\":\"...\"}]},\"starterQuiz\":{\"prompt\":\"...\",\"options\":[\"opt1\",\"opt2\",\"opt3\"],\"correctIndex\":0,\"explanation\":\"...\"}}"
 	default:
