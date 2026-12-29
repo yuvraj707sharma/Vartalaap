@@ -7,7 +7,7 @@
     &nbsp;·&nbsp;
     <a href="#how-to-use-it">How to Use</a>
     &nbsp;·&nbsp;
-    <a href="#parallel-voice--ai-pipeline">Architecture</a>
+    <a href="#single-call-voice--realtime-streaming-pipeline">Architecture</a>
     &nbsp;·&nbsp;
     <a href="#quick-start--beginner-setup-guide">Setup Guide</a>
   </p>
@@ -60,14 +60,17 @@ Millions of Indian students and job seekers understand English or a second langu
 
 1. **Quick 3-Step Onboarding:** Enter your **Name**, select your **City**, choose your **Mother Tongue**, and pick the **Target Language** you want to speak fluently. You can switch languages, city, or name anytime in **Profile**.
 2. **Pick a Practice Mode from the Home Hub:**
-   - **Everyday Situations (City-Adaptive 3D Map):** Renders your selected city's custom isometric WebP map (**Jaipur**, **Bengaluru**, **Chennai**, **Pune**, **Kolkata**, **Ahmedabad**, **Lucknow**, plus a **Common City Map** for Mumbai, Delhi NCR, Hyderabad, and custom cities) with **Chai & Café**, **IT Office**, and **City Park** scenes, **Hold to Speak** / `Spacebar` / **Hands-Free** voice turns, and realistic mid-conversation surprises.
+   - **Everyday Situations (City-Adaptive 3D Map):** Renders your selected city's custom isometric WebP map (**Jaipur**, **Bengaluru**, **Chennai**, **Pune**, **Kolkata**, **Ahmedabad**, **Lucknow**, plus a **Common City Map** for Mumbai, Delhi NCR, Hyderabad, and custom cities) with **Chai & Café**, **IT Office**, and **City Park** scenes, **Hold to Speak** / `Spacebar` / **Hands-Free** voice turns, and crisp 2-sentence replies with mid-conversation twists.
    - **Word of the Day & Pronunciation Drill (Home Hub):** Learn one practical daily word in your target language with a one-line explanation in your mother tongue, hear **Bulbul v4-flash** native audio, speak it aloud for **Saaras v4** sound-by-sound clarity pills (`clear` vs `retry`) + mother-tongue tips, and save it for review.
-   - **Guided Language Path (`Basic → Advanced`):** Start from zero without textbook theory across 4 real-life speaking levels (**Level 1 · Basic** survival to **Level 4 · Advanced** fluent negotiation) with bilingual coaching by **Meera**.
+   - **Guided Language Path (`Basic → Advanced`):** Start from zero without textbook theory across 4 real-life speaking levels (**Level 1 · Basic** survival to **Level 4 · Advanced** fluent negotiation), progressing from **full phrase → keywords → situation only** with Coach **Meera**.
    - **Public Speaking Stage:** Type or speak any topic to step onto a stage with live Wikipedia/News facts, toggleable auditorium crowd ambience, and pointed audience Q&A.
-   - **Live Debate Arena:** Enter any motion; a multi-gender AI panel (*Ananya · Moderator*, *Rohan · Pro-Motion*, *Meera · Counter-Debater*) opens the floor while **Sarvam Prism** shifts a live **50/50 Crowd Tug-of-War (`You vs. Panel`)** meter.
-   - **Learn Any New Skill (Desi ELI5 Buddy):** Enter any concept (like *How UPI works*) and learn it in your mother tongue via everyday Indian analogies (*Aloo ke Parathe*, *Chai Tapri*, *Gully Cricket*), clickable **3-Step Visual Concept Boards**, and interactive **MCQ Checkpoints**.
+   - **Live Debate Arena:** Enter any motion; a multi-gender AI panel (*Ananya · Moderator*, *Rohan · Pro-Motion*, *Meera · Counter-Debater*) opens the floor while **Confidence / Stance** signals shift the live **50/50 Crowd Tug-of-War (`You vs. Panel`)** meter.
+   - **Learn Any New Skill (Desi ELI5 Buddy):** Enter any concept (like *How APIs work* or *How UPI works*) and learn it in your mother tongue via everyday Indian analogies (*Aloo ke Parathe*, *Chole Bhature*, *Chai Tapri*, *Gully Cricket*), **3-Step Visual Concept Boards**, and concrete twist challenges that ask you to explain concepts back in your own words.
    - **City Playground & Townhall:** Switch cities to explore live **Glowing GD Bubbles**, create rooms with custom host **Flag Words** and `1` or `2` strike kick rules, earn **AI GD Judge** turn scores (`Substance`, `Fluency`, `Etiquette`), and climb the **City / Global Townhall** leaderboard.
-3. **Word-by-Word AI Coach Rescue:** Whenever you freeze, tap **Hint → Coach**, or speak in your mother tongue, your AI Coach explains what was just asked and walks you through the reply word-by-word before handing the mic back to you solo.
+3. **Live Speech Streaming & Adaptive Coach Ladder:**
+   - **Realtime Streaming (Go WebSocket / `VITE_WS_BASE`):** On local dev or when `VITE_WS_BASE` points at the Go server, your mic streams live audio directly to **Saaras v4** in the language you are actually speaking, showing live `"Hearing: …"` captions and automatically kicking off the AI reply on mic release, hands-free pause, or after ~**48 spoken words** — then streams audio back.
+   - **Vercel Serverless Mode:** Since serverless functions cannot hold persistent WebSockets, the hosted Vercel deployment shows live browser word previews while you speak and sends accurate `saaras:v4` audio/text cleanly right after you finish.
+   - **Scaffold → Fade → Solo + Gentle Ramble Upgrade:** **1st freeze** gives the full phrase in your mother tongue + target language; **2nd freeze** fades to 2–3 starter keywords; **3rd time** puts you solo. If you ramble or stack fillers (*"matlab"*, *"basically"*, *"you know"*), the Coach steps in once with one shorter cleaner line **without costing a Confidence Heart** — and any genuine earlier slip is recalled naturally every 3rd turn.
 4. **Report Card, Confidence Hearts & Saved Phrases:** Keep your **3 Confidence Hearts** and build **Flow Combos**, click **Finish & Grade** anytime for a **1–3★ Mastery Report Card** (`Before → After`, consistency verdict, and a real-life mini task), and review rescued phrases inside **Saved Phrases**.
 5. **Optional Fluent Voice Twin (Profile):** Record a 10-second voice sample in **Profile → My Fluent Voice Twin** to hear Coach guidance spoken in your own cloned voice via Sarvam Instant Voice Cloning (with `bulbul:v4-flash` always ready as fallback).
 
@@ -79,8 +82,8 @@ Vartalaap integrates **7 Sarvam AI products and Token Factory models**:
 
 | Sarvam Product / Model | Endpoint Used | Role in Vartalaap |
 | --- | --- | --- |
-| **Token Factory · `sarvam-105b-conversations`** | `POST /v2/chat/completions` | Drives multi-turn roleplay, 3-speaker Debate panels, Desi ELI5 teaching & MCQs, word-by-word Coach evaluation, AI GD Judge scoring, and Report Cards |
-| **Token Factory · `sarvam-prism`** | `POST /v2/systemone` (`noul` + `choice`) | Evaluates fluency breakdown, debate contradictions, composure score, and host flag-word / toxicity moderation in parallel |
+| **Token Factory · `sarvam-105b-conversations`** | `POST /v2/chat/completions` | Runs single-call scene replies (<= 2 short sentences), 3-speaker Debate panels, Guided Language Path steps, Desi ELI5 twist challenges, concise Ramble Upgrades, word-by-word Coach evaluation, AI GD Judge scoring, and Report Cards |
+| **Token Factory · `sarvam-prism`** | `POST /v2/systemone` (`noul` + `choice`) | Moderates live City Playground GD bubbles (host Flag-Word rules, off-topic/toxicity checks, and argument quality scoring) |
 | **Saaras (`saaras:v4`)** | `POST /speech-to-text` & `wss://api.sarvam.ai/speech-to-text-realtime/ws` (`codemix`) | Transcribes target speech and regional code-mixed speech accurately, even mid-sentence switches |
 | **Bulbul (`bulbul:v4-flash`)** | `POST /text-to-speech/stream` & `wss://api.sarvam.ai/text-to-speech/ws` (`mp3`) | Speaks with persona- and gender-matched regional voices across all 11 supported languages |
 | **Instant Voice Cloning** | `/voices/create` & `/voices/clone/stream` | Powers the optional **My Fluent Voice Twin** feature inside Profile settings |
@@ -92,26 +95,23 @@ Vartalaap integrates **7 Sarvam AI products and Token Factory models**:
 
 ---
 
-## Parallel Voice & AI Pipeline
+## Single-Call Voice & Realtime Streaming Pipeline
 
-Before diving into code, here is how one spoken turn stays low-latency: after `saaras:v4` transcribes your voice first, Vartalaap runs **Sarvam Prism** (confidence, hesitation, stance, or GD flag-word checks) **in parallel** with **Sarvam 105B** response generation and Wikipedia/News grounding before streaming back **Bulbul v4-flash** (or your Voice Twin) audio.
+Vartalaap keeps turns fast in two ways:
+1. **Live WS Streaming (Local / `VITE_WS_BASE`):** Streams mic audio straight to `saaras:v4` in the language you are actually speaking, prints live `"Hearing: …"` captions, and auto-triggers on release, hands-free silence, or ~48 words — then streams Bulbul MP3 audio back. *(Hosted Vercel deployments use quiet HTTPS uploads cleanly after you finish speaking.)*
+2. **One Model Call Per Normal Turn:** Instant deterministic checks handle freezes, native-script switches, filler/ramble detection, and every-3rd-turn weakness recall locally, so normal conversation turns run in a **single Sarvam 105B call** without blocking behind an extra pre-flight LLM check (while **Sarvam Prism** moderates and grades City Playground GD bubbles).
 
 ```mermaid
 flowchart LR
-    U["Browser Mic / Text Fallback"] -->|Audio or Text| B["Go Server + ₹20/day Budget Guard"]
-    B -->|codemix STT| STT["Sarvam Saaras v4"]
-    STT -->|Hesitation / Script Check| G{"Stuck or Native Script?"}
-    G -->|Yes| C["Hint / Word-by-Word Native Coach"]
-    G -->|No| P["Parallel Fan-Out"]
-    P --> PRISM["Sarvam Prism: Composure, Stance & Flag Words"]
-    P --> CTX["Wikipedia + Google News RSS Grounding"]
-    P --> LLM["Sarvam 105B Conversations: NPC / Debate / GD Judge"]
-    PRISM --> M["Merge Score, Hearts & Response"]
-    CTX --> M
-    LLM --> M
+    U["Browser Mic / Text Fallback"] -->|"Realtime WS (Local/VITE_WS_BASE) or HTTPS (Vercel)"| B["Go Server + ₹20/day Budget Guard"]
+    B -->|"codemix STT in active language"| STT["Sarvam Saaras v4"]
+    STT -->|"Instant Local Gate"| G{"Freeze / Filler Ramble / Solo?"}
+    G -->|"Freeze 1→2→3 or Ramble"| C["Ladder Coach or Heart-Safe Upgrade"]
+    G -->|"Normal Turn (+ 3rd-Turn Recall)"| LLM["Single Sarvam 105B Call (<= 2 Sentences)"]
     C --> TTS["Bulbul v4-flash / Voice Twin MP3"]
-    M --> TTS
-    TTS -->|Audio + HUD Update| U
+    LLM --> TTS
+    B -.->|"GD Bubble Guard"| PRISM["Sarvam Prism (Flag Words + GD Quality)"]
+    TTS -->|"Streamed or Inline Audio + HUD"| U
 ```
 
 ## How Everything Is Wired (Simple Guide)
@@ -120,18 +120,18 @@ Think of Vartalaap as **three simple layers talking to each other**:
 
 ```text
 [ Your Phone / Browser (React + Vite UI) ]
-   │  1. Captures your mic audio (or quiet-mode text input if no mic is available)
-   │     via HTTPS (/api/turn, /api/voice-turn, /api/gd-turn, /api/vocab-check) or WS (/api/ws)
+   │  1. Streams mic audio live via WS (/api/ws when VITE_WS_BASE or localhost is used)
+   │     or sends audio/quiet-mode text after finish on Vercel HTTPS (/api/turn, /api/voice-turn, /api/gd-turn)
    ▼
-[ Go Server (backend/main.go) ]
+[ Go Server (backend/main.go + realtime_ws.go) ]
    │  2. Checks per-user ₹20/day budget guard (budget.go) so no one drains credits
-   │  3. Runs tasks in parallel for low latency:
-   │       • Calls Saaras v4 first so it transcribes what you spoke (even code-mixed Indian scripts)
-   │       • Calls Wikipedia + Google News RSS (research.go) for fresh real-world facts
-   │       • Calls Sarvam Prism to judge fluency, composure, or host Flag Words
-   │       • Calls Sarvam 105B to generate the next conversational reply, Coach tip, or Judge score
-   │       • Calls Bulbul v4-flash (or your Voice Twin, falling back silently to Bulbul) -> MP3 audio
-   │  4. Evaluates pronunciation via exact + Indic/Latin consonant-skeleton matching & tracks Playground state
+   │  3. Runs a fast, single-turn voice loop:
+   │       • Transcribes in your active speaking language via Saaras v4 (codemix)
+   │       • Instant local checks catch freezes (full phrase → keywords → solo), filler rambles, and 3rd-turn slips
+   │       • Makes ONE Sarvam 105B call (grounded with Wikipedia + Google News) for <= 2 sentence replies
+   │       • Runs Sarvam Prism in parallel inside City Playground GD Bubbles for Flag-Word & quality scoring
+   │       • Synthesizes Bulbul v4-flash (or Voice Twin, silent fallback to Bulbul) -> MP3 audio
+   │  4. Evaluates pronunciation via monotonic Indic/Latin syllable matching & syncs Playground rooms
    ▼
 [ Back to Your Browser ]
    └─ Streams voice audio + updates Hearts, Tug-of-War bar, Coach card, or Report Card!

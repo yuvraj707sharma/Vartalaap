@@ -74,6 +74,7 @@ const COACH_INIT = {
   phase: 'idle', // 'idle' | 'hint' | 'rehearsal' | 'solo' | 'completed'
   step: 0,
   helpLevel: 0,
+  cleanStreak: 0,
   mustRepeatSolo: false,
   rehearsalTarget: '',
   rehearsalAttempts: 0,
@@ -89,9 +90,10 @@ function coachReducer(state, action) {
     case 'SHOW_HINT':
       return {
         ...state,
-        phase: 'hint',
+        phase: action.mustRepeatSolo ? 'solo' : 'hint',
         hintText: action.hintText,
         helpLevel: action.nextHelpLevel ?? 1,
+        mustRepeatSolo: Boolean(action.mustRepeatSolo),
         tutorPopup: null,
         coachPraiseMsg: '',
       };
@@ -105,6 +107,7 @@ function coachReducer(state, action) {
         coachPraiseMsg: '',
         mustRepeatSolo: false,
         helpLevel: action.nextHelpLevel ?? 2,
+        cleanStreak: action.resetStreak ? 0 : state.cleanStreak,
         rehearsalTarget: nextTarget,
         rehearsalAttempts: isRetry ? state.rehearsalAttempts + 1 : 0,
         tutorPopup: action.tutorPopup,
@@ -134,6 +137,7 @@ function coachReducer(state, action) {
         coachPraiseMsg: '',
         mustRepeatSolo: false,
         helpLevel: 0,
+        cleanStreak: action.completed ? state.cleanStreak : state.cleanStreak + 1,
         completed: Boolean(action.completed) || state.completed,
         reportCard: action.reportCard ?? state.reportCard,
       };
@@ -224,6 +228,7 @@ export default function ConversationScene({
   const {
     step,
     helpLevel,
+    cleanStreak,
     mustRepeatSolo,
     rehearsalTarget,
     rehearsalAttempts,
@@ -508,23 +513,32 @@ export default function ConversationScene({
 
       if (data.mode === 'hint') {
         const clue = data.hintText || `Try speaking one polite sentence in ${targetSpec.name}.`;
-        dispatchCoach({ type: 'SHOW_HINT', hintText: clue, nextHelpLevel: data.nextHelpLevel ?? 1 });
+        dispatchCoach({
+          type: 'SHOW_HINT',
+          hintText: clue,
+          nextHelpLevel: data.nextHelpLevel ?? 1,
+          mustRepeatSolo: Boolean(data.mustRepeatSolo),
+        });
         setCombo(0);
-        setStatusNote('Quick spoken hint — hold Mic and try again!');
+        setStatusNote(data.mustRepeatSolo ? 'Your turn alone — say it yourself.' : 'Quick spoken hint — hold Mic and try again!');
         if (!skipAudio && clue) {
           playServerOrFetchVoice(clue, 'tutor', effectiveNativeLang, data);
         }
-      } else if (data.mode === 'tutor') {
-        hadRescueRef.current = true;
+      } else if (data.mode === 'tutor' || data.mode === 'upgrade') {
+        const gentle = data.mode === 'upgrade';
+        if (!gentle) {
+          hadRescueRef.current = true;
+          setHearts((h) => Math.max(0, h - 1));
+          playStrikeBuzzer();
+        }
         setCombo(0);
-        setHearts((h) => Math.max(0, h - 1));
-        playStrikeBuzzer();
         const targetLine = data.rehearsalTarget || data.suggestedEnglish || '';
         const isRetry = Boolean(data.rehearsalActive && !data.rehearsalPassed && rehearsalTargetRef.current);
         dispatchCoach({
           type: 'SHOW_TUTOR',
           targetLine,
-          nextHelpLevel: data.nextHelpLevel ?? 2,
+          nextHelpLevel: data.nextHelpLevel ?? (data.mode === 'upgrade' ? 0 : 2),
+          resetStreak: data.mode !== 'upgrade',
           rehearsalActive: data.rehearsalActive,
           rehearsalPassed: data.rehearsalPassed,
           tutorPopup: {
@@ -535,7 +549,11 @@ export default function ConversationScene({
             rehearsalRetry: isRetry,
           },
         });
-        setStatusNote(`Practicing with ${coachSpec.name} Coach — hold Mic & repeat word by word!`);
+        setStatusNote(
+          gentle
+            ? 'One tweak — say the sharper line once.'
+            : `Practicing with ${coachSpec.name} Coach — hold Mic and say it with me.`
+        );
         if (data.suggestedEnglish && onAutoCapturePhrase) {
           onAutoCapturePhrase({
             english: data.suggestedEnglish,
@@ -555,7 +573,7 @@ export default function ConversationScene({
         setTimeout(() => setXpPopup(null), 1700);
         dispatchCoach({
           type: 'COACH_PRAISE',
-          coachPraiseMsg: data.tutorHindi || 'Great job! Now say it directly to them on your own!',
+          coachPraiseMsg: data.tutorHindi || 'Now say it directly to them, in your own words.',
         });
         setStatusNote('Coach praised you! Now hold Mic and say it directly without help.');
         if (!skipAudio && data.tutorHindi) {
@@ -652,6 +670,8 @@ export default function ConversationScene({
     onPartial: (text) => {
       wsPartialRef.current = text;
       if (text) setStatusNote(`Hearing: "${text}"`);
+      const words = (text || '').trim().split(/\s+/).filter(Boolean).length;
+      if (words >= 48) stopRecordingRef.current?.();
     },
     onUserTranscript: (text) => {
       const cleaned = (text || '').trim();
@@ -662,9 +682,11 @@ export default function ConversationScene({
     onTurnResult: (data) => {
       setIsThinking(false);
       applyTurnResponse(data, { skipAudio: true });
-      const role = data.mode === 'tutor' || data.mode === 'coach_praise' ? 'tutor' : 'npc';
+      const role = data.mode === 'tutor' || data.mode === 'upgrade' || data.mode === 'coach_praise' || data.mode === 'hint'
+        ? 'tutor'
+        : 'npc';
       const lang = role === 'tutor' ? effectiveNativeLang : npcReplyLang;
-      const text = role === 'tutor' ? data.tutorHindi : data.npcReply;
+      const text = role === 'tutor' ? (data.tutorHindi || data.hintText) : data.npcReply;
       if (text) {
         streamPlayerRef.current = createStreamingMp3Player({
           fallbackText: text,
@@ -750,6 +772,7 @@ export default function ConversationScene({
             turnCount: updatedHistory.filter((m) => m.role === 'user').length,
             finishSession,
             helpLevel: overrideHelpLevel,
+            cleanStreak,
             mustRepeatSolo,
             rehearsalTarget: finishSession ? '' : rehearsalTarget,
             rehearsalAttempts: finishSession ? 0 : rehearsalAttempts,
@@ -789,6 +812,7 @@ export default function ConversationScene({
       effectiveNativeLang,
       effectiveTargetLang,
       helpLevel,
+      cleanStreak,
       isThinking,
       location.customTopic,
       location.id,
@@ -835,6 +859,7 @@ export default function ConversationScene({
             step,
             turnCount: messages.filter((m) => m.role === 'user').length + 1,
             helpLevel,
+            cleanStreak,
             mustRepeatSolo,
             rehearsalTarget,
             rehearsalAttempts,
@@ -884,6 +909,7 @@ export default function ConversationScene({
       effectiveNativeLang,
       effectiveTargetLang,
       helpLevel,
+      cleanStreak,
       isThinking,
       location.customTopic,
       location.id,
@@ -929,6 +955,10 @@ export default function ConversationScene({
             combined += event.results[i][0].transcript + ' ';
           }
           speechTranscriptRef.current = combined.trim();
+          if (speechTranscriptRef.current) setStatusNote(`Hearing: "${speechTranscriptRef.current}"`);
+          if (speechTranscriptRef.current.split(/\s+/).filter(Boolean).length >= 48) {
+            stopRecordingRef.current?.();
+          }
         };
         if (handsFree) {
           rec.onspeechend = () => {
@@ -1014,7 +1044,7 @@ export default function ConversationScene({
           vadCleanupRef.current = () => clearTimeout(maxHoldTimer);
         }
 
-        if (rtClientRef.current?.isConnected() && rtClientRef.current.startStreamingMic(stream, location.id)) {
+        if (rtClientRef.current?.isConnected() && rtClientRef.current.startStreamingMic(stream, location.id, npcReplyLang)) {
           wsStreamRef.current = stream;
           wsStreamingActiveRef.current = true;
           setIsRecording(true);
@@ -1111,6 +1141,7 @@ export default function ConversationScene({
         step,
         turnCount: messages.filter((m) => m.role === 'user').length + 1,
         helpLevel,
+        cleanStreak,
         mustRepeatSolo,
         rehearsalTarget,
         rehearsalAttempts,
@@ -1146,6 +1177,7 @@ export default function ConversationScene({
     effectiveNativeLang,
     effectiveTargetLang,
     helpLevel,
+    cleanStreak,
     isRecording,
     location.customTopic,
     location.id,
@@ -1219,14 +1251,16 @@ export default function ConversationScene({
     if (isThinking || completed) return;
     unlockVoiceAudio();
     dispatchCoach({ type: 'PREPARE_COACH_ESCALATION' });
-    submitTurn('', 3200, 0);
+    // HelpLevel 1 returns 2-3 starter keywords (Mode: "hint") in the new freeze ladder
+    submitTurn('', 3200, 1);
   };
 
   const handleEscalateToCoach = () => {
     if (isThinking || completed) return;
     unlockVoiceAudio();
     dispatchCoach({ type: 'PREPARE_COACH_ESCALATION' });
-    submitTurn('', 3200, 1);
+    // HelpLevel 0 returns full bilingual coaching & rehearsal card (Mode: "tutor")
+    submitTurn('', 3200, 0);
   };
 
   const handlePracticeSolo = () => {

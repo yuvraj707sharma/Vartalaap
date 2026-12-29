@@ -197,6 +197,84 @@ func TestVartalaap2MultiTurnAndGrounding(t *testing.T) {
 	}
 }
 
+func TestCoachLadderRecallAndRamble(t *testing.T) {
+	freeze := localFallbackTurn(TurnRequest{
+		SceneID:    "cafe",
+		UserName:   "Yuvraj",
+		UserText:   "umm",
+		HelpLevel:  0,
+		NativeLang: "hi-IN",
+		TargetLang: "en-IN",
+	})
+	if freeze.Mode != "tutor" || freeze.NextHelpLevel != 1 || freeze.SuggestedEnglish == "" {
+		t.Fatalf("first freeze should hand the full line, got %+v", freeze)
+	}
+
+	keywords := localFallbackTurn(TurnRequest{
+		SceneID:    "cafe",
+		UserText:   "umm",
+		HelpLevel:  1,
+		NativeLang: "hi-IN",
+		TargetLang: "en-IN",
+	})
+	if keywords.Mode != "hint" || keywords.NextHelpLevel != 2 {
+		t.Fatalf("second freeze should fade to keywords, got %+v", keywords)
+	}
+
+	solo := localFallbackTurn(TurnRequest{
+		SceneID:    "cafe",
+		UserName:   "Yuvraj",
+		UserText:   "umm",
+		HelpLevel:  2,
+		NativeLang: "hi-IN",
+		TargetLang: "en-IN",
+	})
+	if solo.Mode != "hint" || !solo.MustRepeatSolo || solo.SuggestedEnglish != "" {
+		t.Fatalf("third freeze should be solo with no script, got %+v", solo)
+	}
+
+	ramble := "uh I mean like basically matlab I want coffee but yaar actually you know the thing is I was thinking maybe chai"
+	if !isRambling(ramble) {
+		t.Fatal("expected filler-heavy line to count as rambling")
+	}
+	if isRambling("Could I please get a cold coffee?") {
+		t.Fatal("a clean order must not count as rambling")
+	}
+	fix := localFallbackTurn(TurnRequest{
+		SceneID:    "cafe",
+		UserName:   "Yuvraj",
+		UserText:   ramble,
+		NativeLang: "en-IN",
+		TargetLang: "en-IN",
+	})
+	if fix.Mode != "upgrade" || fix.SuggestedEnglish == "" || !fix.RehearsalActive {
+		t.Fatalf("ramble should get one spoken upgrade, got %+v", fix)
+	}
+	if strings.Contains(strings.ToLower(fix.SuggestedEnglish), "matlab") || strings.Contains(strings.ToLower(fix.SuggestedEnglish), "basically") {
+		t.Fatalf("upgrade line should drop fillers, got %q", fix.SuggestedEnglish)
+	}
+
+	history := []Message{
+		{Role: "user", Text: "Yes please"},
+		{Role: "npc", Text: "Sure, anything else?"},
+		{Role: "user", Text: ramble},
+		{Role: "npc", Text: "Got it."},
+		{Role: "user", Text: "Iced tea please"},
+	}
+	got := recallWeakness(history, coachLanguages["en-IN"], coachLanguages["en-IN"], "cafe")
+	if got == "" || !strings.Contains(got, "matlab") {
+		t.Fatalf("recall should keep the ramble, not the short fluent reply, got %q", got)
+	}
+	if strings.Contains(got, "Yes please") {
+		t.Fatalf("short fluent reply was stored as a weakness: %q", got)
+	}
+
+	spoken := clampSpoken("First sentence is fine. Second one too. Third should go.", 2, 40)
+	if strings.Contains(spoken, "Third") {
+		t.Fatalf("clamp should keep two sentences, got %q", spoken)
+	}
+}
+
 func TestGDJudgeModerationAndPlaygroundStore(t *testing.T) {
 	// 1. Flag word strike 1/2 -> flagged=true, kicked=false
 	strike1 := evaluateGDTurnLogic("", GDTurnRequest{

@@ -114,11 +114,11 @@ export class RealtimeVoiceClient {
     return Boolean(this.ws && this.ws.readyState === WebSocket.OPEN && this.ready);
   }
 
-  startStreamingMic(mediaStream, sceneId) {
+  startStreamingMic(mediaStream, sceneId, languageCode) {
     if (!this.isConnected()) return false;
 
     try {
-      this.ws.send(JSON.stringify({ type: 'start_audio', sceneId }));
+      this.ws.send(JSON.stringify({ type: 'start_audio', sceneId, language: languageCode || 'en-IN' }));
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return false;
 

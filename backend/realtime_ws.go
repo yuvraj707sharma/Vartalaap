@@ -37,9 +37,10 @@ func newSarvamWSDialer() *websocket.Dialer {
 }
 
 type wsClientMsg struct {
-	Type    string          `json:"type"`
-	SceneID string          `json:"sceneId,omitempty"`
-	Payload json.RawMessage `json:"payload,omitempty"`
+	Type     string          `json:"type"`
+	SceneID  string          `json:"sceneId,omitempty"`
+	Language string          `json:"language,omitempty"`
+	Payload  json.RawMessage `json:"payload,omitempty"`
 }
 
 type sttSession struct {
@@ -281,8 +282,8 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var (
-		sttMu     sync.Mutex
-		activeSTT *sttSession
+		sttMu           sync.Mutex
+		activeSTT       *sttSession
 		audioBytesCount int
 
 		turnCancelMu sync.Mutex
@@ -363,14 +364,15 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 				if ok, spent := wsCanSpendPaise(wsIP, wsSpent, 10); !ok {
 					limit := userBudgetLimitPaise()
 					emit(map[string]any{
-						"type":       "quota_exceeded",
-						"error":      fmt.Sprintf("Free ₹%.2f demo limit reached for this session so credits stay safe for the live demo.", float64(limit)/100.0),
-						"spentInr":   math.Round(float64(spent)) / 100.0,
-						"limitInr":   math.Round(float64(limit)) / 100.0,
+						"type":     "quota_exceeded",
+						"error":    fmt.Sprintf("Free ₹%.2f demo limit reached for this session so credits stay safe for the live demo.", float64(limit)/100.0),
+						"spentInr": math.Round(float64(spent)) / 100.0,
+						"limitInr": math.Round(float64(limit)) / 100.0,
 					})
 					continue
 				}
-				sess, err := openSarvamSTTSession(key, "en-IN")
+				sttLang := resolveLanguage(msg.Language, "en-IN").STTCode
+				sess, err := openSarvamSTTSession(key, sttLang)
 				if err != nil {
 					log.Printf("Failed to open Sarvam STT WS: %v", err)
 				} else {
@@ -492,17 +494,19 @@ func handleRealtimeWS(w http.ResponseWriter, r *http.Request) {
 					var spokenText, role, lang string
 					if out.Mode == "npc" {
 						spokenText, role, lang = out.NpcReply, "npc", targetSpec.TTSCode
-						if reqData.SceneID == "learn_skill" {
+						if reqData.SceneID == "learn_skill" || reqData.SceneID == "lang_path" {
 							lang = nativeSpec.TTSCode
 						}
 						if out.SpeakerRole != "" {
 							role = out.SpeakerRole
 						}
-					} else if out.Mode == "tutor" || out.Mode == "coach_praise" {
+					} else if out.Mode == "hint" {
+						spokenText, role, lang = out.HintText, "tutor", nativeSpec.TTSCode
+					} else if out.Mode == "tutor" || out.Mode == "upgrade" || out.Mode == "coach_praise" {
 						spokenText, role, lang = out.TutorHindi, "tutor", nativeSpec.TTSCode
 					}
 					if spokenText != "" {
-						if reqData.UseVoiceClone && strings.TrimSpace(reqData.ClonedVoiceID) != "" && (out.Mode == "tutor" || out.Mode == "coach_praise") {
+						if reqData.UseVoiceClone && strings.TrimSpace(reqData.ClonedVoiceID) != "" && (out.Mode == "tutor" || out.Mode == "upgrade" || out.Mode == "coach_praise") {
 							if clonedRaw, cloneMime, _, cloneErr := synthesizeSarvamClonedSpeech(key, spokenText, reqData.ClonedVoiceID, lang); cloneErr == nil {
 								if preDialed != nil {
 									_ = preDialed.Close()

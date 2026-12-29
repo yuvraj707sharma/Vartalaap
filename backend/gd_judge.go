@@ -178,9 +178,15 @@ func checkGDPrism(key, text, topic string, flagWords []string) (flagged bool, re
 	}
 	var out struct {
 		Answers struct {
-			BannedOrToxic   *struct{ Noul float64 `json:"noul"` }  `json:"banned_or_toxic"`
-			OffTopicSpam    *struct{ Noul float64 `json:"noul"` }  `json:"off_topic_spam"`
-			ArgumentQuality *struct{ Choice string `json:"choice"` } `json:"argument_quality"`
+			BannedOrToxic *struct {
+				Noul float64 `json:"noul"`
+			} `json:"banned_or_toxic"`
+			OffTopicSpam *struct {
+				Noul float64 `json:"noul"`
+			} `json:"off_topic_spam"`
+			ArgumentQuality *struct {
+				Choice string `json:"choice"`
+			} `json:"argument_quality"`
 		} `json:"answers"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
@@ -332,7 +338,7 @@ Evaluate the latest point strictly & honestly using this rubric:
 - fluency (0-10): flow & clarity in %s
 - etiquette (0-10): polite, inclusive GD tone
 - pointsAwarded (5-35): calibrated to the anchors above
-- judgeNote: ONE crisp coaching note (max 16 words). For weak turns, give ONE specific phrasing/example upgrade instead of empty praise.
+- judgeNote: ONE crisp coaching note (max 16 words). If the turn rambled or the grammar broke, say one upgrade only ("Say X instead of Y"). Never say great job when the point was vague or messy.
 %s
 Return ONLY valid JSON:
 {"substance":8,"fluency":8,"etiquette":9,"pointsAwarded":25,"judgeNote":"...","aiPeerReply":"..."}`,
