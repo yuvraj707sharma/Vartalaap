@@ -314,7 +314,7 @@ Greet %s warmly by name in 2 short sentences using a vivid desi analogy (Aloo ke
 	raw, err := callSarvamChat(key, []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": fmt.Sprintf("Learner: %s | Topic: %s", learner, topic)},
-	}, 580)
+	}, 900)
 
 	opening, hook, goal := fallbackTopicBrief(reqData.SceneID, topic, learner, nativeSpec, targetSpec)
 	var openingPanel []PanelLine

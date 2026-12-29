@@ -332,3 +332,11 @@ func TestNonLatinScriptPronunciationAndFuzzyMatch(t *testing.T) {
 		t.Fatalf("expected clean Bengali vocab check, got %+v", bnVocab)
 	}
 }
+
+func TestSalvageTruncatedTutorJSON(t *testing.T) {
+	truncated := `{"tutorHindi": "सुनो Yuvraj, उन्होंने पूछा कि छात्र इसे खाने से कैसे जोड़ें।", "suggestedEnglish": "They can pair it with a simple fruit snack.", "wordByWord": [{"phrase": "They can", "meaning": "वे कर सकते हैं"}, {"phrase":`
+	salvaged, ok := salvageTutorJSON(truncated)
+	if !ok || salvaged.SuggestedEnglish != "They can pair it with a simple fruit snack." || len(salvaged.WordByWord) != 1 {
+		t.Fatalf("expected salvageTutorJSON to recover complete fields & partial wordByWord, got ok=%v salvaged=%+v", ok, salvaged)
+	}
+}

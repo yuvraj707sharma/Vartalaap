@@ -362,7 +362,7 @@ Return ONLY valid JSON:
 			"content": fmt.Sprintf("Score %s's point and generate reply now.", speakerName),
 		})
 
-		if rawOut, err := callSarvamChat(key, chatHistory, 240); err == nil {
+		if rawOut, err := callSarvamChat(key, chatHistory, 420); err == nil {
 			var parsed struct {
 				Substance     int    `json:"substance"`
 				Fluency       int    `json:"fluency"`
@@ -536,7 +536,7 @@ Return ONLY valid JSON:
 		for _, h := range req.History {
 			histText += fmt.Sprintf("%s: %s\n", h.Speaker, h.Text)
 		}
-		if raw, err := callSarvamChat(key, []map[string]string{{"role": "system", "content": sys}, {"role": "user", "content": histText}}, 220); err == nil {
+		if raw, err := callSarvamChat(key, []map[string]string{{"role": "system", "content": sys}, {"role": "user", "content": histText}}, 380); err == nil {
 			var parsed GDVerdictResponse
 			if json.Unmarshal([]byte(extractJSONObject(raw)), &parsed) == nil && parsed.Summary != "" {
 				out = parsed

@@ -743,6 +743,85 @@ func extractJSONObject(raw string) string {
 	return raw
 }
 
+type tutorJSONShape struct {
+	TutorHindi       string     `json:"tutorHindi"`
+	SuggestedEnglish string     `json:"suggestedEnglish"`
+	WordByWord       []WordHint `json:"wordByWord"`
+}
+
+// salvageTutorJSON recovers complete fields if an LLM JSON response hits a token limit inside wordByWord.
+func salvageTutorJSON(raw string) (tutorJSONShape, bool) {
+	var out tutorJSONShape
+	clean := extractJSONObject(raw)
+	if json.Unmarshal([]byte(clean), &out) == nil && strings.TrimSpace(out.SuggestedEnglish) != "" {
+		return out, true
+	}
+	extractStr := func(field string) string {
+		marker := `"` + field + `"`
+		idx := strings.Index(clean, marker)
+		if idx < 0 {
+			return ""
+		}
+		rest := clean[idx+len(marker):]
+		colon := strings.IndexByte(rest, ':')
+		if colon < 0 {
+			return ""
+		}
+		rest = strings.TrimLeft(rest[colon+1:], " \t\r\n")
+		if len(rest) == 0 || rest[0] != '"' {
+			return ""
+		}
+		var b strings.Builder
+		escaped := false
+		b.WriteByte('"')
+		for i := 1; i < len(rest); i++ {
+			c := rest[i]
+			b.WriteByte(c)
+			if escaped {
+				escaped = false
+				continue
+			}
+			if c == '\\' {
+				escaped = true
+				continue
+			}
+			if c == '"' {
+				var s string
+				if json.Unmarshal([]byte(b.String()), &s) == nil {
+					return s
+				}
+				return ""
+			}
+		}
+		return ""
+	}
+	out.SuggestedEnglish = strings.TrimSpace(extractStr("suggestedEnglish"))
+	out.TutorHindi = strings.TrimSpace(extractStr("tutorHindi"))
+	if out.SuggestedEnglish == "" || out.TutorHindi == "" {
+		return tutorJSONShape{}, false
+	}
+	if wbIdx := strings.Index(clean, `"wordByWord"`); wbIdx >= 0 {
+		arrPart := clean[wbIdx:]
+		if openArr := strings.IndexByte(arrPart, '['); openArr >= 0 {
+			arrBody := arrPart[openArr:]
+			for len(arrBody) > 2 {
+				lastBrace := strings.LastIndexByte(arrBody, '}')
+				if lastBrace < 0 {
+					break
+				}
+				candidate := arrBody[:lastBrace+1] + "]"
+				var hints []WordHint
+				if json.Unmarshal([]byte(candidate), &hints) == nil {
+					out.WordByWord = hints
+					break
+				}
+				arrBody = arrBody[:lastBrace]
+			}
+		}
+	}
+	return out, true
+}
+
 func callSarvamChat(key string, msgs []map[string]string, maxTokens int) (string, error) {
 	chatBody, _ := json.Marshal(map[string]any{
 		"model":           "sarvam-105b-conversations",
@@ -822,7 +901,7 @@ Return ONLY valid JSON: {"hintText": "..."}`, ctxLabel, targetLang.Name, lastNpc
 		{"role": "user", "content": userPrompt},
 	}
 
-	rawContent, err := callSarvamChat(key, fullMsgs, 140)
+	rawContent, err := callSarvamChat(key, fullMsgs, 320)
 	if err != nil {
 		return nil, err
 	}
@@ -865,18 +944,18 @@ The other person just asked: %q.
 The learner froze, asked what was said, or switched back to %s: %q.
 HUMAN COACH BEHAVIOR:
 1. Address %s warmly by name.
-2. Tell them clearly in %s what the other person just said AND what the right answer should be.
+2. Summarize in 1-2 short conversational sentences (MAX 45 words total in tutorHindi!) what the other person asked AND what the right answer should be — NEVER copy long paragraphs verbatim!
 3. Keep any %s words inside double quotes in original %s script (NEVER transliterate target words into %s script) so speech synthesis and visuals keep the target phrase crystal clear.
-4. Give ONE natural reply (suggestedEnglish) in %s (%s script) broken into 3-4 easy word-by-word chunks, and explicitly invite %s to practice saying it WITH YOU first before speaking to the other person!
+4. Give ONE concise natural reply (suggestedEnglish, MAX 18 words) in %s (%s script) broken into 3-4 easy word-by-word chunks, and invite %s to practice it WITH YOU first!
 %s
 Return ONLY valid JSON:
-{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, coachLang.Name, learner, ctxLabel, targetLang.Name, lastNpc, taskRule, coachLang.Name, userPrompt, learner, coachLang.Name, targetLang.Name, targetLang.Name, coachLang.Name, targetLang.Name, targetLang.Name, learner, styleRule)
+{"tutorHindi": "...", "suggestedEnglish": "...", "wordByWord": [{"phrase": "...", "meaning": "..."}]}`, coachLang.Name, learner, ctxLabel, targetLang.Name, lastNpc, taskRule, coachLang.Name, userPrompt, learner, targetLang.Name, targetLang.Name, coachLang.Name, targetLang.Name, targetLang.Name, learner, styleRule)
 	fullMsgs := []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": userPrompt},
 	}
 
-	rawContent, err := callSarvamChat(key, fullMsgs, 360)
+	rawContent, err := callSarvamChat(key, fullMsgs, 900)
 	if err != nil {
 		return nil, err
 	}
@@ -886,7 +965,11 @@ Return ONLY valid JSON:
 		WordByWord       []WordHint `json:"wordByWord"`
 	}
 	if err := json.Unmarshal([]byte(extractJSONObject(rawContent)), &parsed); err != nil || parsed.SuggestedEnglish == "" {
-		return nil, fmt.Errorf("invalid tutor json: %s", rawContent)
+		salvaged, ok := salvageTutorJSON(rawContent)
+		if !ok {
+			return nil, fmt.Errorf("invalid tutor json: %s", rawContent)
+		}
+		parsed = salvaged
 	}
 	return &TurnResponse{
 		Mode:             "tutor",
@@ -1103,7 +1186,7 @@ Return ONLY valid JSON: {"passed": true, "ownWords": false, "coachReply": "..."}
 	raw, err := callSarvamChat(key, []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": spokenAttempt},
-	}, 220)
+	}, 360)
 	if err != nil {
 		fb := localCoachRehearsal(userName, targetPhrase, spokenAttempt, step, attempts, coachLang, targetLang)
 		return &fb, nil
@@ -1212,7 +1295,7 @@ Return ONLY valid JSON:
 			fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": "Please wrap up our conversation and give me my Report Card."})
 		}
 
-		rawContent, err := callSarvamChat(key, fullMsgs, 740)
+		rawContent, err := callSarvamChat(key, fullMsgs, 1100)
 		if err != nil {
 			return nil, err
 		}
@@ -1288,7 +1371,7 @@ Return ONLY valid JSON: %s`, brief, reqData.SessionSeed, reqData.TurnCount, user
 	fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
 	fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
 
-	rawContent, err := callSarvamChat(key, fullMsgs, 420)
+	rawContent, err := callSarvamChat(key, fullMsgs, 750)
 	if err != nil {
 		return nil, err
 	}
