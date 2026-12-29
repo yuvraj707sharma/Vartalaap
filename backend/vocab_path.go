@@ -313,29 +313,38 @@ func evaluateVocabPronunciation(targetWord, transcript, nativeCode, targetCode s
 	}
 
 	tClusters := splitGraphemes(cleanTarget)
+	sClusters := splitGraphemes(cleanSpoken)
 	sSpokenLower := strings.ToLower(cleanSpoken)
-	sSkelRunes := make(map[rune]bool)
-	for _, r := range consonantSkeleton(sSpokenLower) {
-		sSkelRunes[r] = true
-	}
-	sSet := make(map[rune]bool)
-	for _, r := range sSpokenLower {
-		sSet[r] = true
-	}
 
+	// Match target syllable/grapheme clusters monotonically against spoken clusters so dropped endings
+	// or repeated consonants (e.g. "பரவாயில" vs "பரவாயில்லை") are caught accurately instead of false 100%.
 	parts := make([]VocabPart, 0, len(tClusters))
 	clearCount := 0
+	sCursor := 0
 	for _, cl := range tClusters {
-		clSkel := consonantSkeleton(cl)
-		skelHit := len(clSkel) > 0
-		for _, sr := range clSkel {
-			if !sSkelRunes[sr] {
-				skelHit = false
-				break
+		matched := false
+		if exactHit {
+			matched = true
+		} else {
+			clSkel := consonantSkeleton(cl)
+			for k := sCursor; k < len(sClusters); k++ {
+				sc := sClusters[k]
+				scSkel := consonantSkeleton(sc)
+				// Exact syllable match, or ASCII single-letter vowel tolerance when full cluster matches length
+				if sc == cl {
+					matched = true
+					sCursor = k + 1
+					break
+				}
+				// Allow consonant-only match ONLY for Latin or short single-rune clusters with identical combining structure
+				if clSkel != "" && clSkel == scSkel && len([]rune(sc)) == len([]rune(cl)) && len(cl) == len([]rune(cl)) {
+					matched = true
+					sCursor = k + 1
+					break
+				}
 			}
 		}
-		baseRune := []rune(cl)[0]
-		if exactHit || strings.Contains(sSpokenLower, cl) || sSet[baseRune] || skelHit {
+		if matched {
 			clearCount++
 			parts = append(parts, VocabPart{Text: cl, Status: "clear"})
 		} else {
@@ -347,13 +356,13 @@ func evaluateVocabPronunciation(targetWord, transcript, nativeCode, targetCode s
 	if len(parts) > 0 {
 		acc = (clearCount * 100) / len(parts)
 	}
-	if exactHit {
+	if exactHit || strings.TrimSpace(strings.ToLower(cleanTarget)) == sSpokenLower {
 		acc = 100
-	} else if fuzzyHit && acc < 82 {
-		acc = 82
+	} else if fuzzyHit && acc >= 80 && acc < 88 {
+		acc = 85
 	}
 
-	isClear := exactHit || fuzzyHit || acc >= 75
+	isClear := exactHit || (acc >= 80)
 	feedback := fmt.Sprintf("Nice! \"%s\" sounded clear.", cleanTarget)
 	tip := fmt.Sprintf("Great %s pronunciation — tap Save to keep it in your deck!", targetSpec.Name)
 	pts := 10

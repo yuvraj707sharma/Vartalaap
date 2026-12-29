@@ -326,12 +326,13 @@ Target speaking language: %s (%s)
 Latest speaker: %s
 Latest point: %q
 
-Evaluate the latest point honestly:
-- substance (0-10): strength of reasoning/example
-- fluency (0-10): flow & confidence in %s
+Evaluate the latest point strictly & honestly using this rubric:
+- Anchors: Vague generic claims without a reason or example (e.g. "AI is good because it helps people") MUST score substance 3-4 and pointsAwarded 8-12. Concrete solutions, trade-offs, or mechanism reasoning (even with minor grammar slips like "Instead of ban, colleges should grade...") MUST score substance 8-9 and pointsAwarded 24-32!
+- substance (0-10): strength of reasoning, trade-offs, or concrete mechanism
+- fluency (0-10): flow & clarity in %s
 - etiquette (0-10): polite, inclusive GD tone
-- pointsAwarded (5-35): earned GD points for this turn
-- judgeNote: ONE crisp encouraging coaching sentence (max 16 words).
+- pointsAwarded (5-35): calibrated to the anchors above
+- judgeNote: ONE crisp coaching note (max 16 words). For weak turns, give ONE specific phrasing/example upgrade instead of empty praise.
 %s
 Return ONLY valid JSON:
 {"substance":8,"fluency":8,"etiquette":9,"pointsAwarded":25,"judgeNote":"...","aiPeerReply":"..."}`,
@@ -340,7 +341,7 @@ Return ONLY valid JSON:
 			speakerName, transcript, targetSpec.Name,
 			func() string {
 				if req.AIPeersEnabled {
-					return fmt.Sprintf("- aiPeerReply: Write a natural 1-2 sentence conversational reaction from roommate %s (%s, %s) directly responding to %s in %s. NEVER mention being an AI.", peer.Name, peer.Gender, peer.Vibe, speakerName, targetSpec.Name)
+					return fmt.Sprintf("- aiPeerReply: Write a natural 1-2 sentence conversational reaction (<= 30 words) from roommate %s (%s, %s) directly responding to %s in %s. NEVER invent fake statistics or made-up percentages, and NEVER mention being an AI.", peer.Name, peer.Gender, peer.Vibe, speakerName, targetSpec.Name)
 				}
 				return `- aiPeerReply: ""`
 			}(),
@@ -359,7 +360,7 @@ Return ONLY valid JSON:
 		}
 		chatHistory = append(chatHistory, map[string]string{
 			"role":    "user",
-			"content": fmt.Sprintf("Score %s's point and generate reply now.", speakerName),
+			"content": fmt.Sprintf("Evaluate ONLY %s's LATEST point %q (NOT older history lines) and generate peer reply now.", speakerName, transcript),
 		})
 
 		if rawOut, err := callSarvamChat(key, chatHistory, 420); err == nil {

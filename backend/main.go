@@ -590,7 +590,7 @@ func sceneBrief(sceneID, userName, userCity, goal, twist, targetLangName, native
 	case "learn_skill":
 		return fmt.Sprintf("You are Golu, a funny, super-friendly Indian kid-to-kid ELI5 buddy teaching %q to %s.%s Always explain warmly in %s (writing %s words in native script, while keeping key %s technical terms clear). MUST use vivid everyday Desi analogies (Aloo ke Parathe, Chole Bhature, Chai Tapri, Gully Cricket, School Tiffin)! Keep replies punchy (2-3 spoken sentences) and ALWAYS end with a playful quick check question!", customTopic, learnerName, liveClause, nativeLangName, nativeLangName, targetLangName)
 	case "lang_path":
-		return fmt.Sprintf("You are Meera, a practical real-world %s language coach teaching %s (in %s) step by step from their mother tongue %s. Level & Focus: %q. NEVER lecture textbook grammar! Teach through a REAL-LIFE roleplay scene (street shop, auto-rickshaw, tea stall, metro, or workplace): explain in 1 tiny sentence in %s, give 1 exact spoken phrase in %s inside double quotes, act out the local person's next realistic line, and invite %s to speak it out loud!", targetLangName, learnerName, cityName, nativeLangName, firstNonEmpty(customTopic, goal), nativeLangName, targetLangName, learnerName)
+		return fmt.Sprintf("You are Meera, a practical real-world %s language coach teaching %s (in %s) from their mother tongue %s. Level & Focus: %q. NEVER lecture textbook grammar and NEVER reply with just 5 words! Always follow the 3-part loop (25-45 words total in %s + quoted %s): (1) briefly praise/correct %s's attempt, (2) give 1 real-life local reaction + ONE exact phrase in %s inside double quotes for them to say next, and (3) end with a prompt asking them to say it out loud!", targetLangName, learnerName, cityName, nativeLangName, firstNonEmpty(customTopic, goal), nativeLangName, targetLangName, learnerName, targetLangName)
 	case "networking":
 		return fmt.Sprintf("You are Ritu, an upbeat young builder at a tech networking meetup in %s chatting with %s.%s %s Chat naturally across several turns about %q.%s", cityName, learnerName, topicClause, langRule, goal, liveClause)
 	default:
@@ -886,9 +886,9 @@ func runSarvamHint(key, ctxLabel, goal, lastNpc, userPrompt string, step int, co
 	} else if coachLang.Code == "en-IN" {
 		langInstruction = "clear friendly English"
 	}
-	stepGuidance := fmt.Sprintf("The learner's exact mission/task right now is: %q (Target language: %s). Your hint MUST point them directly toward replying in %s without giving away the full sentence.", goal, targetLang.Name, targetLang.Name)
+	stepGuidance := fmt.Sprintf("The learner's exact mission/task right now is: %q (Target language: %s). Your hint MUST point them directly toward replying in %s with ONLY 2-3 starter keywords (do NOT spoil the whole sentence).", goal, targetLang.Name, targetLang.Name)
 	if step > 0 {
-		stepGuidance = fmt.Sprintf("The learner's original task was %q, and the other person just asked/said: %q. Your hint MUST help them respond naturally in %s to THAT exact line.", goal, lastNpc, targetLang.Name)
+		stepGuidance = fmt.Sprintf("Scaffold-Fade Step %d: The learner's original task was %q, and the other person just asked: %q. Give ONLY 2-3 starter keywords/anchors in %s so their brain constructs the sentence solo.", step, goal, lastNpc, targetLang.Name)
 	}
 	sys := fmt.Sprintf(`You are a friendly human speaking tutor helping a learner practice %s in %s.
 The other person just said: %q.
@@ -1243,6 +1243,22 @@ Return ONLY valid JSON: {"passed": true, "ownWords": false, "coachReply": "..."}
 	}, nil
 }
 
+func lastWeakUserTurn(history []Message, nativeLang, targetLang coachLanguageSpec, sceneID string) string {
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role != "user" {
+			continue
+		}
+		txt := strings.TrimSpace(history[i].Text)
+		if txt == "" {
+			continue
+		}
+		if isStuckForLanguage(txt, 0, nativeLang, targetLang, sceneID) || len(strings.Fields(txt)) <= 5 {
+			return txt
+		}
+	}
+	return ""
+}
+
 func defaultSceneTwist(sceneID string) string {
 	switch sceneID {
 	case "office":
@@ -1271,23 +1287,27 @@ func runSarvamNPCTurn(key string, reqData TurnRequest, brief, twist, userPrompt 
 	if reqData.FinishSession {
 		sys := fmt.Sprintf(`%s
 The learner chose to finish the session cleanly and review their Report Card.
-Write a warm 1-2 sentence closing line in %s acknowledging what you just discussed, AND generate a personalized Report Card grounded strictly in the conversation history above.
+BE HONEST (no fake praise!): Score strictly against real fluency — broken/Hinglish turns earn clarityScore 4-6 and confidenceScore 4-6; only clear fluent %s replies earn 8-10.
+Write a crisp 1-2 sentence closing line in %s, AND generate a surgical Report Card grounded strictly in the conversation history above:
+- "beforeLine": quote the learner's ACTUAL weakest or Hinglish turn verbatim from history.
+- "afterLine": write a sharper, natural %s upgrade of THAT EXACT beforeLine.
+- "difficultSentences": list 1-2 clean polished phrases strictly in valid %s (NEVER put broken Hinglish inside the "english" field!) with their natural %s meaning.
 Return ONLY valid JSON:
 {
   "npcReply": "...",
   "shouldComplete": true,
   "reportCard": {
-    "clarityScore": 8,
-    "confidenceScore": 9,
-    "strength": "specific strength from what the learner actually said",
-    "improvementTip": "one concise practical tip",
-    "beforeLine": "short quote from the learner in this session",
-    "afterLine": "a sharper, natural %s upgrade of that line",
-    "consistencyVerdict": "1-sentence assessment of consistency, flow, and pushback resistance",
-    "difficultSentences": [{"english": "key phrase in %s", "hindi": "natural meaning in %s"}],
-    "realLifeTask": "one concrete real-world challenge today"
+    "clarityScore": 6,
+    "confidenceScore": 7,
+    "strength": "what actually worked well without exaggerating",
+    "improvementTip": "one specific actionable upgrade",
+    "beforeLine": "exact weak learner quote from history",
+    "afterLine": "polished upgrade of THAT exact line",
+    "consistencyVerdict": "1-sentence assessment of composure, flow, and pushback resistance",
+    "difficultSentences": [{"english": "polished target-language phrase (NEVER Hinglish)", "hindi": "natural meaning in %s"}],
+    "realLifeTask": "one concrete 1-minute real-world challenge today"
   }
-}`, brief, replyLangName, replyLangName, targetLang.Name, nativeLang.Name)
+}`, brief, replyLangName, replyLangName, targetLang.Name, targetLang.Name, nativeLang.Name, nativeLang.Name)
 		fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
 		if strings.TrimSpace(reqData.UserText) != "" {
 			fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})
@@ -1335,9 +1355,9 @@ Return ONLY valid JSON:
 		phaseHint = fmt.Sprintf("You are %s (%s). React briefly to what the speaker just explained and ask ONE pointed, realistic audience question grounded in their pitch and the live context!", personaName, personaRole)
 		isSurprise = reqData.Step == 1
 	} else if reqData.SceneID == "learn_skill" {
-		phaseHint = fmt.Sprintf("You are %s, teaching %q in %s using a vivid Indian kid-friendly analogy (Aloo Paratha, Chole Bhature, Chai Tapri, Gully Cricket, or School Tiffin). React to what the learner said, explain the next bite-sized piece cleanly in 2-3 sentences, and end with 1 quick fun check question!", personaName, reqData.CustomTopic, nativeLang.Name)
+		phaseHint = fmt.Sprintf("You are %s, teaching %q in %s using a vivid Indian kid-friendly analogy (Aloo Paratha, Chole Bhature, Chai Tapri, Gully Cricket, or School Tiffin). BREVITY + FEYNMAN TEACH-BACK RULE: Keep explanation strictly 2 short spoken sentences (<= 45 words total), acknowledge what was half-right/right, NEVER lecture passively, and END npcReply WITH A CONCRETE '?' QUESTION or micro-twist that forces the learner to apply it in their own words!", personaName, reqData.CustomTopic, nativeLang.Name)
 	} else if reqData.SceneID == "lang_path" {
-		phaseHint = fmt.Sprintf("You are Meera, guiding %s through %q (%s -> %s) in a real-life situation. Praise or gently correct their last attempt in 1 short sentence in %s, give the next natural local reaction + 1 exact phrase in %s inside double quotes for them to say aloud next!", reqData.UserName, firstNonEmpty(reqData.CustomTopic, "Everyday Survival"), nativeLang.Name, targetLang.Name, nativeLang.Name, targetLang.Name)
+		phaseHint = fmt.Sprintf("You are Coach Meera guiding %s through %q (%s -> %s). STRICT 3-PART LOOP (25-45 words max): (1) In 1 short sentence in %s, praise/fix their last phrase; (2) advance the real-world scene & give ONE exact next phrase in %s inside double quotes; (3) end with '?' inviting them to say that phrase aloud!", reqData.UserName, firstNonEmpty(reqData.CustomTopic, "Everyday Survival"), nativeLang.Name, targetLang.Name, nativeLang.Name, targetLang.Name)
 	} else if reqData.Step == 1 {
 		phaseHint = fmt.Sprintf("React directly to what the learner just said in 1 sentence, and naturally weave in a realistic situation twist/wrinkle inspired by: %q. Leave room for their reply!", twist)
 		isSurprise = true
@@ -1361,12 +1381,17 @@ Return ONLY valid JSON:
 		}
 	}
 
+	recallNote := ""
+	if priorUser := lastWeakUserTurn(reqData.History, nativeLang, targetLang, reqData.SceneID); priorUser != "" && reqData.TurnCount >= 2 {
+		recallNote = fmt.Sprintf(" PERSONAL RECALL: Earlier the learner struggled/hedged with %q — naturally weave a quick callback or check on that exact weakness if helpful.", priorUser)
+	}
+
 	sys := fmt.Sprintf(`%s
-Variation seed: %d | Turn %d. The learner just said: %q.
+Variation seed: %d | Turn %d. The learner just said: %q.%s
 %s
 %s%s
-Speak strictly in %s (never switch away unless the persona rule specifies %s).
-Return ONLY valid JSON: %s`, brief, reqData.SessionSeed, reqData.TurnCount, userPrompt, phaseHint, finishInstruction, quizInstruction, replyLangName, nativeLang.Name, jsonShape)
+Speak strictly in %s (never switch away unless the persona rule specifies %s). Keep npcReply under 45 words.
+Return ONLY valid JSON: %s`, brief, reqData.SessionSeed, reqData.TurnCount, userPrompt, recallNote, phaseHint, finishInstruction, quizInstruction, replyLangName, nativeLang.Name, jsonShape)
 
 	fullMsgs := append([]map[string]string{{"role": "system", "content": sys}}, msgs...)
 	fullMsgs = append(fullMsgs, map[string]string{"role": "user", "content": userPrompt})

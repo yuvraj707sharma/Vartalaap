@@ -326,6 +326,10 @@ func TestNonLatinScriptPronunciationAndFuzzyMatch(t *testing.T) {
 	if !taVocab.Clear || taVocab.AccuracyPct != 100 || len(taVocab.Parts) == 0 {
 		t.Fatalf("expected clean Tamil vocab check, got %+v", taVocab)
 	}
+	taPartial := evaluateVocabPronunciation("பரவாயில்லை", "பரவாயில", "en-IN", "ta-IN")
+	if taPartial.AccuracyPct >= 100 || taPartial.Clear {
+		t.Fatalf("expected dropped Tamil suffix in 'பரவாயில' vs 'பரவாயில்லை' NOT to falsely pass at 100%%, got %+v", taPartial)
+	}
 
 	bnVocab := evaluateVocabPronunciation("ধন্যবাদ", "ধন্যবাদ", "en-IN", "bn-IN")
 	if !bnVocab.Clear || bnVocab.AccuracyPct != 100 || len(bnVocab.Parts) == 0 {
