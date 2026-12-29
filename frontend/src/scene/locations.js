@@ -28,7 +28,7 @@ export const JAIPUR_LOCATIONS = [
     greetings: [
       'Hello! Welcome to Chai & Café. What can I get started for you today?',
       'Hey there! Good to see you at Chai & Café. What would you like to order?',
-      'Welcome in! Ready whenever you are — what would you like to have?',
+      'Welcome to Chai & Café! Ready whenever you are — what would you like to have?',
     ],
     twists: [
       'Our cold coffee blender just stopped working—would an iced Americano or masala chai work instead?',
@@ -157,32 +157,85 @@ const LOCALIZED_GREETING_PREFIX = {
 
 const CITY_LOCAL_FLAVOR = {
   jaipur: { cafe: 'Jaipur Chai & Café', park: 'Central Park Jaipur', office: 'Jaipur IT Park' },
-  chennai: { cafe: 'Chennai Filter Coffee & Café', park: 'Semmozhi Park Chennai', office: 'OMR IT Corridor' },
+  chennai: { cafe: 'Pondy Bazaar Chai & Café', park: 'Anna Nagar Park', office: 'OMR Tech Corridor' },
   bengaluru: { cafe: 'Indiranagar Chai & Café', park: 'Cubbon Park', office: 'Bengaluru Tech Park' },
-  'delhi-ncr': { cafe: 'CP Chai & Café', park: 'Lodhi Garden', office: 'Cyber Hub IT Office' },
-  mumbai: { cafe: 'Bandra Chai & Café', park: 'Shivaji Park', office: 'BKC Tech Office' },
-  pune: { cafe: 'FC Road Chai & Café', park: 'Saras Baug Park', office: 'Hinjewadi IT Park' },
-  hyderabad: { cafe: 'Jubilee Hills Chai & Café', park: 'KBR National Park', office: 'HITEC City Office' },
-  kolkata: { cafe: 'Park Street Chai & Café', park: 'Maidan Park', office: 'Salt Lake Sector V' },
-  ahmedabad: { cafe: 'CG Road Chai & Café', park: 'Riverfront Park', office: 'SG Highway IT Office' },
+  'delhi-ncr': { cafe: 'Chandni Chowk Chai & Café', park: 'India Gate Lawns', office: 'Connaught Place Hub' },
+  delhi: { cafe: 'Chandni Chowk Chai & Café', park: 'India Gate Lawns', office: 'Connaught Place Hub' },
+  mumbai: { cafe: 'Corner Café & Chai Tapri', park: 'Central Park Stage', office: 'Tech Office Plaza' },
+  pune: { cafe: 'FC Road Cafés', park: 'Koregaon Park', office: 'Hinjawadi Tech Park' },
+  hyderabad: { cafe: 'Irani Chai Corner', park: 'Hussain Sagar Tank Bund', office: 'Hi-Tech City' },
+  kolkata: { cafe: 'Park Street Café', park: 'Maidan Lawns', office: 'College Street Hub' },
+  ahmedabad: { cafe: 'Manek Chowk Chai & Café', park: 'Kankaria Lake Park', office: 'Ashram Road Hub' },
+  lucknow: { cafe: 'Hazratganj Chai & Café', park: 'Gomti Riverfront Park', office: 'Lucknow Metro Hub' },
 };
 
-// Add per-city custom map artwork paths here as new SVG/WebP city maps are added to frontend/public/scenes/
+const DEFAULT_HOTSPOTS = {
+  cafe: { left: '58.0%', top: '77.6%' },
+  office: { left: '81.6%', top: '14.5%' },
+  park: { left: '25.5%', top: '75.5%' },
+};
+
+const CITY_HOTSPOTS = {
+  jaipur: {
+    cafe: { left: '31.1%', top: '44.5%' },
+    office: { left: '53.0%', top: '17.5%' },
+    park: { left: '64.4%', top: '43.2%' },
+  },
+  chennai: {
+    cafe: { left: '50.4%', top: '41.0%' },
+    office: { left: '66.0%', top: '13.4%' },
+    park: { left: '13.1%', top: '83.5%' },
+  },
+  bengaluru: {
+    cafe: { left: '56.0%', top: '54.0%' },
+    office: { left: '72.0%', top: '22.0%' },
+    park: { left: '43.0%', top: '42.0%' },
+  },
+  ahmedabad: {
+    cafe: { left: '85.3%', top: '23.4%' },
+    office: { left: '67.6%', top: '50.0%' },
+    park: { left: '84.1%', top: '72.0%' },
+  },
+  kolkata: {
+    cafe: { left: '59.1%', top: '16.5%' },
+    office: { left: '73.5%', top: '34.3%' },
+    park: { left: '42.8%', top: '59.5%' },
+  },
+  lucknow: {
+    cafe: { left: '26.7%', top: '42.1%' },
+    office: { left: '69.3%', top: '83.2%' },
+    park: { left: '59.8%', top: '24.6%' },
+  },
+  pune: {
+    cafe: { left: '31.5%', top: '24.7%' },
+    office: { left: '89.3%', top: '36.9%' },
+    park: { left: '83.8%', top: '67.1%' },
+  },
+};
+
 export const CITY_MAP_FILES = {
   jaipur: '/scenes/city-map.webp',
+  chennai: '/scenes/chennai-map.webp',
+  bengaluru: '/scenes/bengaluru-map.webp',
+  bangalore: '/scenes/bengaluru-map.webp',
+  ahmedabad: '/scenes/ahmedabad-map.webp',
+  kolkata: '/scenes/kolkata-map.webp',
+  lucknow: '/scenes/lucknow-map.webp',
+  pune: '/scenes/pune-map.webp',
 };
 
 export function getCityMapMeta(cityInput = 'Jaipur') {
   const city = (cityInput || 'Jaipur').trim() || 'Jaipur';
   const slug = city.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'jaipur';
-  const fallbackSrc = '/scenes/city-map.webp';
+  const fallbackSrc = '/scenes/common-map.webp';
   const primarySrc = CITY_MAP_FILES[slug] || fallbackSrc;
-  const candidates = primarySrc === fallbackSrc ? [fallbackSrc] : [primarySrc, fallbackSrc];
+  const candidates = primarySrc === fallbackSrc ? [fallbackSrc] : [primarySrc, '/scenes/common-map.webp', '/scenes/city-map.webp'];
   const flavor = CITY_LOCAL_FLAVOR[slug] || {
     cafe: `${city} Chai & Café`,
     park: `${city} City Park`,
     office: `${city} IT Office`,
   };
+  const hotspots = CITY_HOTSPOTS[slug] || DEFAULT_HOTSPOTS;
   return {
     city,
     slug,
@@ -190,6 +243,7 @@ export function getCityMapMeta(cityInput = 'Jaipur') {
     candidates,
     fallbackSrc,
     flavor,
+    hotspots,
   };
 }
 
@@ -258,6 +312,7 @@ export const POPULAR_CITIES = [
   'Chennai',
   'Kolkata',
   'Ahmedabad',
+  'Lucknow',
 ];
 
 export const RANK_TIERS = [
@@ -288,5 +343,72 @@ export function getRankInfo(xpInput = 0) {
     next,
     xpToNext: next ? Math.max(0, nextMin - xp) : 0,
     progressPct,
+  };
+}
+
+export const LANGUAGE_CURRICULUM = [
+  {
+    id: 'basic',
+    step: 1,
+    badge: 'Level 1 · Basic',
+    title: 'Zero-Base Survival',
+    subtitle: 'Tea stall, auto-rickshaw & polite requests',
+    goal: 'Learn 3 survival phrases from scratch and speak them inside a real tea-stall scene',
+  },
+  {
+    id: 'intermediate',
+    step: 2,
+    badge: 'Level 2 · Everyday',
+    title: 'Street & Café Flow',
+    subtitle: 'Ordering, changing orders & asking routes',
+    goal: 'Hold a 3-turn conversation at a café or metro station with gentle bilingual guidance',
+  },
+  {
+    id: 'confident',
+    step: 3,
+    badge: 'Level 3 · Confident',
+    title: 'Workplace & Opinions',
+    subtitle: 'Explain your work & handle surprise follow-ups',
+    goal: 'Speak clearly about your project or opinion and answer an unexpected pushback',
+  },
+  {
+    id: 'advanced',
+    step: 4,
+    badge: 'Level 4 · Advanced',
+    title: 'Fluency Under Pressure',
+    subtitle: 'Fast counters, idioms & multi-speaker twists',
+    goal: 'Debate cleanly without switching languages under rapid real-world pressure',
+  },
+];
+
+export function buildLangPathScenario(levelObj, profile) {
+  const nativeSpec = findLanguage(profile?.nativeLang, 'hi-IN');
+  const targetSpec = findLanguage(profile?.targetLang, 'en-IN');
+  const name = (profile?.name || 'Learner').trim();
+  const city = (profile?.city || 'Jaipur').trim();
+
+  const openingLine = `Welcome ${name}! Let's practice ${levelObj.badge} (${levelObj.title}) from ${nativeSpec.name} to ${targetSpec.name} inside a real ${city} scenario. I will guide you step-by-step — tap Hold to Speak whenever you're ready, or tap ${nativeSpec.name} Coach if you need help!`;
+  return {
+    loc: {
+      id: 'lang_path',
+      cityId: 'studio',
+      title: `${targetSpec.name} · ${levelObj.title}`,
+      subtitle: levelObj.subtitle,
+      npcName: 'Meera · Language Coach',
+      aspectRatio: '16 / 9',
+      accent: '#0f766e',
+      goal: levelObj.goal,
+      memoryAnchor: `${city} Language Gym`,
+      greetings: [openingLine],
+      twists: ['Now handle a small real-world surprise politely in your target language!'],
+    },
+    brief: {
+      topic: `${levelObj.badge}: ${levelObj.title} (${levelObj.subtitle})`,
+      goal: levelObj.goal,
+      openingLine,
+      speakerName: 'Meera · Language Coach',
+      speakerGender: 'female',
+      speakerRole: 'moderator',
+    },
   };
 }

@@ -547,6 +547,8 @@ func defaultSceneGoal(sceneID string) string {
 		return "Defend your stand and counter multi-speaker rebuttals"
 	case "learn_skill":
 		return "Understand a concept through playful Desi analogies and explain it back"
+	case "lang_path":
+		return "Learn and speak the target language step by step in real-life scenarios"
 	case "networking":
 		return "Introduce yourself naturally and keep a 2-way chat going"
 	default:
@@ -585,6 +587,8 @@ func sceneBrief(sceneID, userName, userCity, goal, twist, targetLangName, native
 		return fmt.Sprintf("You are moderating and debating inside a sharp multi-voice Debate Arena with %s on %q.%s%s Challenge weak assumptions, test consistency across turns, and push politely in %s.", learnerName, customTopic, liveClause, langRule, targetLangName)
 	case "learn_skill":
 		return fmt.Sprintf("You are Golu, a funny, super-friendly Indian kid-to-kid ELI5 buddy teaching %q to %s.%s Always explain warmly in %s (writing %s words in native script, while keeping key %s technical terms clear). MUST use vivid everyday Desi analogies (Aloo ke Parathe, Chole Bhature, Chai Tapri, Gully Cricket, School Tiffin)! Keep replies punchy (2-3 spoken sentences) and ALWAYS end with a playful quick check question!", customTopic, learnerName, liveClause, nativeLangName, nativeLangName, targetLangName)
+	case "lang_path":
+		return fmt.Sprintf("You are Meera, a practical real-world %s language coach teaching %s (in %s) step by step from their mother tongue %s. Level & Focus: %q. NEVER lecture textbook grammar! Teach through a REAL-LIFE roleplay scene (street shop, auto-rickshaw, tea stall, metro, or workplace): explain in 1 tiny sentence in %s, give 1 exact spoken phrase in %s inside double quotes, act out the local person's next realistic line, and invite %s to speak it out loud!", targetLangName, learnerName, cityName, nativeLangName, firstNonEmpty(customTopic, goal), nativeLangName, targetLangName, learnerName)
 	case "networking":
 		return fmt.Sprintf("You are Ritu, an upbeat young builder at a tech networking meetup in %s chatting with %s.%s %s Chat naturally across several turns about %q.%s", cityName, learnerName, topicClause, langRule, goal, liveClause)
 	default:
@@ -705,7 +709,7 @@ func isStuckForLanguage(text string, hesitationMs int, nativeSpec, targetSpec co
 		return true
 	}
 	if wantsDirectCoachForLanguage(trimmed, targetSpec) {
-		return sceneID != "learn_skill" // In learn_skill, the Desi kid buddy speaks nativeLang natively
+		return sceneID != "learn_skill" && sceneID != "lang_path" // In learn_skill and guided lang_path, bilingual interaction is expected
 	}
 	fields := strings.Fields(trimmed)
 	if len(fields) == 1 {
@@ -715,7 +719,7 @@ func isStuckForLanguage(text string, hesitationMs int, nativeSpec, targetSpec co
 		}
 		// Valid single-word target replies like "Yes", "Sure", "UPI", "Agreed", "Espresso" advance conversation cleanly!
 	}
-	if sceneID != "learn_skill" && containsNonLatinIndianScript(trimmed) && targetSpec.Code == "en-IN" {
+	if sceneID != "learn_skill" && sceneID != "lang_path" && containsNonLatinIndianScript(trimmed) && targetSpec.Code == "en-IN" {
 		return true
 	}
 	if sceneID != "learn_skill" && targetSpec.Code == "en-IN" && containsWholeToken(trimmed, hinglishKeywords, hinglishPhrases) {
@@ -1152,7 +1156,7 @@ func defaultSceneTwist(sceneID string) string {
 func runSarvamNPCTurn(key string, reqData TurnRequest, brief, twist, userPrompt string, msgs []map[string]string, nativeLang, targetLang coachLanguageSpec) (*TurnResponse, error) {
 	personaName, personaGender, personaRole := pickTurnPersona(reqData.SceneID, reqData.TurnCount)
 	replyLangName := targetLang.Name
-	if reqData.SceneID == "learn_skill" {
+	if reqData.SceneID == "learn_skill" || reqData.SceneID == "lang_path" {
 		replyLangName = nativeLang.Name
 	}
 
@@ -1225,6 +1229,8 @@ Return ONLY valid JSON:
 		isSurprise = reqData.Step == 1
 	} else if reqData.SceneID == "learn_skill" {
 		phaseHint = fmt.Sprintf("You are %s, teaching %q in %s using a vivid Indian kid-friendly analogy (Aloo Paratha, Chole Bhature, Chai Tapri, Gully Cricket, or School Tiffin). React to what the learner said, explain the next bite-sized piece cleanly in 2-3 sentences, and end with 1 quick fun check question!", personaName, reqData.CustomTopic, nativeLang.Name)
+	} else if reqData.SceneID == "lang_path" {
+		phaseHint = fmt.Sprintf("You are Meera, guiding %s through %q (%s -> %s) in a real-life situation. Praise or gently correct their last attempt in 1 short sentence in %s, give the next natural local reaction + 1 exact phrase in %s inside double quotes for them to say aloud next!", reqData.UserName, firstNonEmpty(reqData.CustomTopic, "Everyday Survival"), nativeLang.Name, targetLang.Name, nativeLang.Name, targetLang.Name)
 	} else if reqData.Step == 1 {
 		phaseHint = fmt.Sprintf("React directly to what the learner just said in 1 sentence, and naturally weave in a realistic situation twist/wrinkle inspired by: %q. Leave room for their reply!", twist)
 		isSurprise = true
@@ -1394,8 +1400,8 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 		npcRes *TurnResponse
 		npcErr error
 	)
-	if reqData.SceneID == "learn_skill" {
-		// Inside Learn Any New Skill (Desi ELI5 Buddy), allow natural mix of native & target languages cleanly!
+	if reqData.SceneID == "learn_skill" || reqData.SceneID == "lang_path" {
+		// Inside Learn Any New Skill & Guided Language Path, allow natural mix of native & target languages cleanly!
 		npcRes, npcErr = runSarvamNPCTurn(key, reqData, brief, twist, userPrompt, msgs, nativeLang, targetLang)
 		if npcRes != nil {
 			npcRes.ComposureScore = 85
@@ -1760,6 +1766,20 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 					RealLifeTask: "Teach this exact concept to one friend or younger sibling using a funny food analogy today.",
 				},
 			},
+			"lang_path": {
+				closing: "Awesome progress! You practiced real-world phrases in live conversation instead of memorizing textbook rules.",
+				card: ReportCard{
+					ClarityScore:       8,
+					ConfidenceScore:    9,
+					Strength:           "You stepped into a real-life situation and spoke practical survival lines cleanly.",
+					ImprovementTip:     "Replay today's target phrase once more tonight and try using it with a friend tomorrow.",
+					ConsistencyVerdict: "Steady progression across guided real-world steps.",
+					DifficultSentences: []SavedSentence{
+						{English: "Excuse me, how much is a ticket to the main market?", Hindi: "Maaf kijiyega, main market ka ticket kitne ka hai?"},
+					},
+					RealLifeTask: "Speak one polite greeting + request out loud in " + targetSpec.Name + " at a shop or metro today.",
+				},
+			},
 			"networking": {
 				closing: "Loved chatting with you! Let's stay connected — enjoy the rest of the meetup.",
 				card: ReportCard{
@@ -1789,6 +1809,24 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 			SpeakerName:   personaName,
 			SpeakerGender: personaGender,
 			SpeakerRole:   personaRole,
+			Engine:        "local",
+		}
+	}
+
+	if reqData.SceneID == "lang_path" {
+		steps := []string{
+			fmt.Sprintf("Great start! Let's try an everyday %s survival line: imagine you're at a tea stall in %s. Say \"Excuse me, one cup of tea please\" in %s!", targetSpec.Name, firstNonEmpty(reqData.UserCity, "your city"), targetSpec.Name),
+			fmt.Sprintf("Nice! Now the shopkeeper smiles and asks \"Hot or iced, and sugar?\". Reply naturally in %s!", targetSpec.Name),
+			fmt.Sprintf("Awesome! Final real-world twist: he says only UPI works right now. Ask \"Could I scan your QR code?\" in %s!", targetSpec.Name),
+		}
+		return TurnResponse{
+			Mode:          "npc",
+			NpcReply:      steps[reqData.Step%len(steps)],
+			NextHelpLevel: 0,
+			NextStep:      reqData.Step + 1,
+			SpeakerName:   "Meera · Language Coach",
+			SpeakerGender: "female",
+			SpeakerRole:   "moderator",
 			Engine:        "local",
 		}
 	}
@@ -2158,7 +2196,7 @@ func attachTurnSpeech(key, sceneID, targetLang, nativeLang, clonedVoiceID string
 	switch out.Mode {
 	case "npc":
 		text, role, lang = out.NpcReply, "npc", targetSpec.TTSCode
-		if sceneID == "learn_skill" {
+		if sceneID == "learn_skill" || sceneID == "lang_path" {
 			lang = nativeSpec.TTSCode
 		}
 		if out.SpeakerRole != "" {
@@ -2734,6 +2772,8 @@ func main() {
 	mux.HandleFunc("/api/playground/bubbles", handlePlaygroundBubbles)
 	mux.HandleFunc("/api/playground/bubbles/turns", handlePlaygroundBubbleTurns)
 	mux.HandleFunc("/api/playground/leaderboard", handlePlaygroundLeaderboard)
+	mux.HandleFunc("/api/vocab-daily", handleVocabDaily)
+	mux.HandleFunc("/api/vocab-check", handleVocabCheck)
 	mux.HandleFunc("/api/ws", handleRealtimeWS)
 
 	log.Printf("Vartalaap Go server listening on :%s (sarvam=%v)", port, sarvamKey() != "")

@@ -33,7 +33,9 @@ Millions of Indian students and job seekers understand English or a second langu
 
 1. **Quick 3-Step Onboarding:** Enter your **Name**, select your **City**, choose your **Mother Tongue**, and pick the **Target Language** you want to speak fluently. You can switch languages, city, or name anytime in **Profile**.
 2. **Pick a Practice Mode from the Home Hub:**
-   - **Everyday Situations (Jaipur 3D Map):** Enter interactive WebP scenes (**Chai & Café**, **IT Office**, **City Park**), hold **Hold to Speak** (or press `Spacebar` / toggle **Hands-Free**), and handle realistic mid-conversation surprises.
+   - **Everyday Situations (City-Adaptive 3D Map):** Renders your selected city's custom isometric WebP map (**Jaipur**, **Bengaluru**, **Chennai**, **Pune**, **Kolkata**, **Ahmedabad**, **Lucknow**, plus a **Common City Map** for Mumbai, Delhi NCR, Hyderabad, and custom cities) with **Chai & Café**, **IT Office**, and **City Park** scenes, **Hold to Speak** / `Spacebar` / **Hands-Free** voice turns, and realistic mid-conversation surprises.
+   - **Word of the Day & Pronunciation Drill (Home Hub):** Learn one practical daily word in your target language with a one-line explanation in your mother tongue, hear **Bulbul v4-flash** native audio, speak it aloud for **Saaras v4** sound-by-sound clarity pills (`clear` vs `retry`) + mother-tongue tips, and save it for review.
+   - **Guided Language Path (`Basic → Advanced`):** Start from zero without textbook theory across 4 real-life speaking levels (**Level 1 · Basic** survival to **Level 4 · Advanced** fluent negotiation) with bilingual coaching by **Meera**.
    - **Public Speaking Stage:** Type or speak any topic to step onto a stage with live Wikipedia/News facts, toggleable auditorium crowd ambience, and pointed audience Q&A.
    - **Live Debate Arena:** Enter any motion; a multi-gender AI panel (*Ananya · Moderator*, *Rohan · Pro-Motion*, *Meera · Counter-Debater*) opens the floor while **Sarvam Prism** shifts a live **50/50 Crowd Tug-of-War (`You vs. Panel`)** meter.
    - **Learn Any New Skill (Desi ELI5 Buddy):** Enter any concept (like *How UPI works*) and learn it in your mother tongue via everyday Indian analogies (*Aloo ke Parathe*, *Chai Tapri*, *Gully Cricket*), clickable **3-Step Visual Concept Boards**, and interactive **MCQ Checkpoints**.
@@ -88,10 +90,10 @@ Think of Vartalaap as **three simple layers talking to each other**:
 
 ### Project File Map
 - `frontend/src/App.jsx` & `App.css` — Navigation shell (mobile bottom bar + desktop rail), state persistence, and Warm Cream & Terracotta theme
-- `frontend/src/components/OnboardingFlow.jsx` & `SkillHub.jsx` — 3-step onboarding (Name, City, Languages), Bento Skill Hub, Rank progress bar, and Profile / Voice Twin settings
-- `frontend/src/components/CityMapStage.jsx` & `ConversationScene.jsx` — Interactive WebP Jaipur scenes, live audio streaming, Web Audio SFX/ambience, word-by-word Coach rehearsal, and Report Card
+- `frontend/src/components/OnboardingFlow.jsx` & `SkillHub.jsx` — 3-step onboarding (Name, City, Languages), Bento Skill Hub, Word of the Day pronunciation drill, Guided `Basic → Advanced` path, Rank progress bar, and Profile / Voice Twin settings
+- `frontend/src/components/CityMapStage.jsx` & `ConversationScene.jsx` — City-adaptive WebP maps (Jaipur, Bengaluru, Chennai, Pune, Kolkata, Ahmedabad, Lucknow, and Common fallback), live audio streaming, Web Audio SFX/ambience, word-by-word Coach rehearsal, and Report Card
 - `frontend/src/components/CityPlayground.jsx` & `GDBubbleRoom.jsx` — Glowing GD Bubbles, Host Flag-Word kick rules, live AI Judge scoreboard, and Townhall leaderboard
-- `backend/main.go`, `research.go`, `realtime_ws.go`, `voice_clone.go`, `gd_judge.go`, `playground.go`, `budget.go` — Complete Go backend with zero heavy framework bloat
+- `backend/main.go`, `vocab_path.go`, `research.go`, `realtime_ws.go`, `voice_clone.go`, `gd_judge.go`, `playground.go`, `budget.go` — Complete Go backend with zero heavy framework bloat
 
 ---
 

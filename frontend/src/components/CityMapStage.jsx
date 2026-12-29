@@ -45,8 +45,9 @@ export default function CityMapStage({ city = 'Jaipur', completedIds, onOpenLoca
     ? `perspective(1400px) scale(1.62)`
     : `perspective(1400px) rotateX(${tilt.x.toFixed(2)}deg) rotateY(${tilt.y.toFixed(2)}deg) scale(1)`;
 
+  const spotFor = (loc) => cityMeta.hotspots?.[loc.id] || loc.hotspot;
   const origin = zoomTarget
-    ? `${zoomTarget.hotspot.left} ${zoomTarget.hotspot.top}`
+    ? `${spotFor(zoomTarget).left} ${spotFor(zoomTarget).top}`
     : '50% 50%';
 
   return (
@@ -86,10 +87,12 @@ export default function CityMapStage({ city = 'Jaipur', completedIds, onOpenLoca
             onError={(e) => advanceCityImageFallback(e.currentTarget, cityMeta.candidates)}
           />
 
-          {/* Replace baked-in chat icon with the Vartalaap logo */}
-          <div className="svg-logo-patch svg-logo-patch--map" aria-hidden="true">
-            <img src="/logo.svg" alt="" />
-          </div>
+          {/* Replace baked-in chat icon on legacy Jaipur map only */}
+          {cityMeta.slug === 'jaipur' && (
+            <div className="svg-logo-patch svg-logo-patch--map" aria-hidden="true">
+              <img src="/logo.svg" alt="" />
+            </div>
+          )}
 
           {/* Ambient floating birds across upper cream sky */}
           <div className="ambient-sky-layer" aria-hidden="true">
@@ -111,17 +114,18 @@ export default function CityMapStage({ city = 'Jaipur', completedIds, onOpenLoca
           {/* Subtle fountain shimmer in City Park on map */}
           <div className="map-fountain-ripple" aria-hidden="true" />
 
-          {/* Playable Location Hotspots: Chai & Café, IT Office, City Park */}
+          {/* Playable Location Hotspots: Café, IT Office, City Park */}
           {JAIPUR_LOCATIONS.map((loc) => {
             const isDone = completedIds.includes(loc.id);
+            const coords = spotFor(loc);
             return (
               <button
                 key={loc.id}
                 type="button"
                 className={`map-hotspot map-hotspot--playable ${isDone ? 'is-done' : ''}`}
                 style={{
-                  left: loc.hotspot.left,
-                  top: loc.hotspot.top,
+                  left: coords.left,
+                  top: coords.top,
                   '--accent': isDone ? '#15803d' : loc.accent,
                 }}
                 onClick={() => handlePlayableClick(loc)}

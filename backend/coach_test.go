@@ -275,3 +275,29 @@ func TestGDJudgeModerationAndPlaygroundStore(t *testing.T) {
 		t.Fatalf("expected real speaker Yuvraj in Jaipur Townhall, got %+v", leaders)
 	}
 }
+
+func TestVocabDailyCheckAndLangPath(t *testing.T) {
+	v := resolveDailyVocab("", "hi-IN", "en-IN", 0)
+	if v.Word == "" || v.MeaningNative == "" || v.ExampleTarget == "" {
+		t.Fatalf("expected complete vocab entry, got %+v", v)
+	}
+	good := evaluateVocabPronunciation("Reluctant", "reluctant", "hi-IN", "en-IN")
+	if !good.Clear || good.AccuracyPct != 100 || good.PointsAwarded <= 0 {
+		t.Fatalf("expected clear vocab check pass, got %+v", good)
+	}
+	bad := evaluateVocabPronunciation("Clarify", "banana", "hi-IN", "en-IN")
+	if bad.Clear || len(bad.Parts) == 0 {
+		t.Fatalf("expected mismatch vocab check with retry parts, got %+v", bad)
+	}
+	lp := localFallbackTurn(TurnRequest{
+		SceneID:    "lang_path",
+		UserCity:   "Chennai",
+		UserText:   "vanakkam",
+		Step:       0,
+		NativeLang: "en-IN",
+		TargetLang: "ta-IN",
+	})
+	if lp.Mode != "npc" || !strings.Contains(lp.NpcReply, "Tamil") {
+		t.Fatalf("expected guided Tamil lang_path step, got %+v", lp)
+	}
+}

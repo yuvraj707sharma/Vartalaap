@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Crown, MapPin, Mic, Sparkles, Square, Trash2, Users, Volume2 } from 'lucide-react';
-import { ALL_LANGUAGES, JAIPUR_LOCATIONS, POPULAR_CITIES, TOPIC_MODULES, advanceCityImageFallback, findLanguage, getCityMapMeta, getRankInfo } from '../scene/locations';
+import { Bookmark, BookOpen, Check, Crown, GraduationCap, MapPin, Mic, RefreshCw, Sparkles, Square, Trash2, Users, Volume2 } from 'lucide-react';
+import { ALL_LANGUAGES, JAIPUR_LOCATIONS, LANGUAGE_CURRICULUM, POPULAR_CITIES, TOPIC_MODULES, advanceCityImageFallback, findLanguage, getCityMapMeta, getRankInfo } from '../scene/locations';
 import { startWavSampleRecorder } from '../utils/wavRecorder';
 import { playVoice, unlockVoiceAudio } from '../utils/voice';
 import { claimLocalAccount } from '../utils/playgroundClient';
+import { playFluentChime, playPowerupDing, playStrikeBuzzer } from '../utils/ambience';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 
@@ -12,6 +13,9 @@ export default function SkillHub({
   onOpenJaipur,
   onOpenPlayground,
   onSelectTopicModule,
+  onStartLangLevel,
+  onSavePhrase,
+  onAwardXp,
   onOpenProfile,
   onOpenLeitner,
   dueReviewCount = 0,
@@ -25,6 +29,101 @@ export default function SkillHub({
   const publicSpeaking = TOPIC_MODULES.find((m) => m.id === 'public_speaking');
   const debate = TOPIC_MODULES.find((m) => m.id === 'debate');
   const learnSkill = TOPIC_MODULES.find((m) => m.id === 'learn_skill');
+
+  // Word of the Day + Pronunciation Clarity Drill state
+  const [wordOffset, setWordOffset] = useState(0);
+  const [vocabEntry, setVocabEntry] = useState(null);
+  const [vocabCheck, setVocabCheck] = useState(null);
+  const [isCheckingVocab, setIsCheckingVocab] = useState(false);
+  const [isRecordingVocab, setIsRecordingVocab] = useState(false);
+  const [savedVocabNotice, setSavedVocabNotice] = useState(false);
+  const vocabRecRef = useRef(null);
+  const vocabChunksRef = useRef([]);
+
+  useEffect(() => {
+    let active = true;
+    setVocabCheck(null);
+    setSavedVocabNotice(false);
+    fetch(
+      `${API_BASE}/api/vocab-daily?nativeLang=${encodeURIComponent(nativeObj.code)}&targetLang=${encodeURIComponent(targetObj.code)}&offset=${wordOffset}`
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d?.word) setVocabEntry(d);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [nativeObj.code, targetObj.code, wordOffset]);
+
+  const handleHearVocab = () => {
+    if (!vocabEntry?.word) return;
+    unlockVoiceAudio();
+    playVoice({
+      text: `${vocabEntry.word}. ${vocabEntry.exampleTarget || ''}`,
+      role: 'npc',
+      languageCode: targetObj.code,
+      nativeLang: nativeObj.code,
+      targetLang: targetObj.code,
+    });
+  };
+
+  const handleToggleVocabMic = async () => {
+    if (!vocabEntry?.word || isCheckingVocab) return;
+    unlockVoiceAudio();
+    if (isRecordingVocab && vocabRecRef.current) {
+      vocabRecRef.current.stop();
+      setIsRecordingVocab(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      vocabChunksRef.current = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) vocabChunksRef.current.push(ev.data);
+      };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(vocabChunksRef.current, { type: (rec.mimeType || 'audio/webm').split(';')[0] });
+        if (blob.size < 350) return;
+        setIsCheckingVocab(true);
+        try {
+          const fd = new FormData();
+          fd.append('file', blob, 'vocab.webm');
+          fd.append(
+            'payload',
+            JSON.stringify({
+              targetWord: vocabEntry.word,
+              nativeLang: nativeObj.code,
+              targetLang: targetObj.code,
+            })
+          );
+          const res = await fetch(`${API_BASE}/api/vocab-check`, { method: 'POST', body: fd });
+          const result = await res.json();
+          setVocabCheck(result);
+          if (result?.clear) {
+            playPowerupDing();
+            onAwardXp?.(result.pointsAwarded || 10);
+          } else {
+            playStrikeBuzzer();
+          }
+        } finally {
+          setIsCheckingVocab(false);
+        }
+      };
+      vocabRecRef.current = rec;
+      rec.start();
+      setIsRecordingVocab(true);
+    } catch {
+      setVocabCheck({
+        clear: false,
+        feedback: 'Microphone permission unavailable — tap Hear It to listen.',
+        parts: [],
+      });
+    }
+  };
 
   return (
     <section className="skill-hub" aria-label="Vartalaap Skill Gym">
@@ -74,6 +173,129 @@ export default function SkillHub({
           <span className="due-warmup-banner__cta">Practice now →</span>
         </button>
       )}
+
+      {/* Daily Vocab & Sound Clarity Drill + Structured Basic -> Advanced Path */}
+      <div className="learning-boosters-grid">
+        {vocabEntry && (
+          <section className="vocab-daily-card" aria-label="Word of the day and pronunciation drill">
+            <div className="vocab-daily-card__head">
+              <span className="eyebrow">
+                <BookOpen size={12} /> Word of the Day · {vocabEntry.partOfSpeech}
+              </span>
+              <button
+                type="button"
+                className="vocab-next-btn"
+                onClick={() => setWordOffset((o) => o + 1)}
+                title="Try another vocabulary word"
+              >
+                <RefreshCw size={12} /> Next Word
+              </button>
+            </div>
+
+            <div className="vocab-daily-card__word-row">
+              <div>
+                <h2>{vocabEntry.word}</h2>
+                <small className="vocab-phonetic">/{vocabEntry.phonetic}/</small>
+              </div>
+              <button type="button" className="hear-btn" onClick={handleHearVocab}>
+                <Volume2 size={14} /> Hear It
+              </button>
+            </div>
+
+            <p className="vocab-meaning-native">
+              <strong>{nativeObj.short}:</strong> {vocabEntry.meaningNative}
+            </p>
+            <p className="vocab-example-line">&ldquo;{vocabEntry.exampleTarget}&rdquo;</p>
+            {vocabEntry.tipNative && <small className="vocab-tip-line">💡 {vocabEntry.tipNative}</small>}
+
+            <div className="vocab-actions-row">
+              <button
+                type="button"
+                className={`primary-btn vocab-mic-btn ${isRecordingVocab ? 'is-recording-btn' : ''}`}
+                onClick={handleToggleVocabMic}
+                disabled={isCheckingVocab}
+              >
+                {isRecordingVocab ? <Square size={14} /> : <Mic size={14} />}
+                <span>
+                  {isCheckingVocab
+                    ? 'Checking...'
+                    : isRecordingVocab
+                      ? 'Tap to Check Word'
+                      : 'Say & Check Word'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={() => {
+                  onSavePhrase?.({
+                    english: `${vocabEntry.word} — ${vocabEntry.exampleTarget}`,
+                    hindi: vocabEntry.meaningNative,
+                    sceneTitle: 'Word of the Day',
+                  });
+                  playFluentChime();
+                  setSavedVocabNotice(true);
+                }}
+              >
+                {savedVocabNotice ? <Check size={14} /> : <Bookmark size={14} />}
+                <span>{savedVocabNotice ? 'Saved' : 'Save'}</span>
+              </button>
+            </div>
+
+            {vocabCheck && (
+              <div className={`vocab-check-result ${vocabCheck.clear ? 'is-clear' : 'is-retry'}`}>
+                <p>
+                  <strong>{vocabCheck.feedback}</strong>{' '}
+                  {vocabCheck.accuracyPct > 0 ? `(${vocabCheck.accuracyPct}% clear)` : ''}
+                </p>
+                {vocabCheck.parts?.length > 0 && (
+                  <div className="vocab-parts-row" aria-label="Sound clarity breakdown">
+                    {vocabCheck.parts.map((pt, idx) => (
+                      <span
+                        key={idx}
+                        className={`word-check-pill ${pt.status === 'clear' ? 'is-clear' : 'is-missed'}`}
+                      >
+                        {pt.text}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {vocabCheck.tip && <small>{vocabCheck.tip}</small>}
+              </div>
+            )}
+          </section>
+        )}
+
+        <section className="lang-ladder-card" aria-label="Basic to advanced language path">
+          <div className="lang-ladder-card__head">
+            <span className="eyebrow">
+              <GraduationCap size={12} /> Guided Real-Life Path
+            </span>
+            <h2>
+              Learn {targetObj.name}: Basic → Advanced
+            </h2>
+            <p>
+              New to {targetObj.name}? Start at Level 1 — your AI Coach teaches from {nativeObj.name} inside real street,
+              café, and workplace scenes.
+            </p>
+          </div>
+          <div className="lang-level-grid">
+            {LANGUAGE_CURRICULUM.map((lvl) => (
+              <button
+                key={lvl.id}
+                type="button"
+                className="lang-level-btn"
+                onClick={() => onStartLangLevel?.(lvl)}
+              >
+                <span className="lang-level-btn__badge">{lvl.badge}</span>
+                <strong>{lvl.title}</strong>
+                <small>{lvl.subtitle}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
 
       <div className="bento-grid">
         <button

@@ -91,7 +91,10 @@ export default function ConversationScene({
   const effectiveTargetLang = targetLang || profile?.targetLang || 'en-IN';
   const coachSpec = findLanguage(effectiveNativeLang, 'hi-IN');
   const targetSpec = findLanguage(effectiveTargetLang, 'en-IN');
-  const npcReplyLang = location.id === 'learn_skill' ? effectiveNativeLang : effectiveTargetLang;
+  const npcReplyLang =
+    location.id === 'learn_skill' || location.id === 'lang_path'
+      ? effectiveNativeLang
+      : effectiveTargetLang;
   const hasAuditoriumAmbience = location.id === 'public_speaking' || location.id === 'debate';
 
   const initialSpeaker = {

@@ -21,6 +21,7 @@ import SavedPhrasesModal from './components/SavedPhrasesModal.jsx';
 import RealLifeChallengeModal from './components/RealLifeChallengeModal.jsx';
 import {
   JAIPUR_LOCATIONS,
+  buildLangPathScenario,
   createSessionScenario,
   findLanguage,
 } from './scene/locations.js';
@@ -476,6 +477,12 @@ export default function App() {
               onOpenJaipur={handleOpenJaipur}
               onOpenPlayground={() => setActiveView('playground')}
               onSelectTopicModule={(mod) => setTopicModule(mod)}
+              onStartLangLevel={(lvl) => {
+                const { loc, brief } = buildLangPathScenario(lvl, profile);
+                handleOpenLocation(loc, brief);
+              }}
+              onSavePhrase={handleSavePhrase}
+              onAwardXp={(pts) => handleAwardPlaygroundPoints(0, pts)}
               onOpenProfile={() => setActiveView('profile')}
               onOpenLeitner={() => setShowSavedModal(true)}
               dueReviewCount={dueCount}
