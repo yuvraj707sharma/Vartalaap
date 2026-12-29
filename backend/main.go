@@ -773,6 +773,79 @@ func isRambling(text string) bool {
 	return fillers >= 2 && len(raw) >= 22
 }
 
+var grammarPronouns = map[string]bool{
+	"i": true, "you": true, "we": true, "they": true, "he": true, "she": true,
+}
+
+var grammarIngVerbs = map[string]bool{
+	"doing": true, "going": true, "coming": true, "paying": true, "working": true,
+	"studying": true, "building": true, "trying": true, "saying": true, "making": true,
+	"taking": true, "ordering": true, "waiting": true, "getting": true, "looking": true,
+	"feeling": true, "staying": true, "living": true, "using": true, "sending": true,
+	"asking": true, "telling": true, "giving": true, "buying": true,
+}
+
+var grammarAuxAmIs = map[string]bool{
+	"am": true, "is": true,
+}
+
+var grammarBareVerbs = map[string]bool{
+	"go": true, "went": true, "come": true, "came": true, "did": true, "build": true,
+	"built": true, "make": true, "made": true, "order": true, "asked": true,
+	"tell": true, "told": true, "say": true, "said": true, "take": true, "took": true,
+	"give": true, "gave": true, "eat": true, "ate": true, "drink": true, "drank": true,
+}
+
+var grammarWantVerbs = map[string]bool{
+	"ask": true, "go": true, "order": true, "say": true, "tell": true, "speak": true,
+	"pay": true, "know": true, "learn": true, "take": true, "get": true, "buy": true,
+	"make": true, "explain": true, "drink": true, "eat": true, "find": true, "see": true,
+}
+
+// needsGrammarUpgrade deterministically catches unmistakable broken target-language grammar slips
+// (e.g. "okok i doing upi", "yesterday i am go", "i want ask") in <1ms without blocking valid short replies.
+func needsGrammarUpgrade(text string, targetLang coachLanguageSpec, sceneID string) bool {
+	if targetLang.Code != "en-IN" || sceneID == "learn_skill" {
+		return false
+	}
+	words := tokenizeWordsLower(text)
+	if len(words) < 3 {
+		return false
+	}
+	for i := 0; i < len(words)-1; i++ {
+		w, next := words[i], words[i+1]
+		if w == "okok" {
+			return true
+		}
+		if w == "ok" && next == "ok" && len(words) >= 4 {
+			return true
+		}
+		if grammarPronouns[w] && grammarIngVerbs[next] {
+			if i == 0 || (words[i-1] != "am" && words[i-1] != "are" && words[i-1] != "is" && words[i-1] != "was" && words[i-1] != "were") {
+				return true
+			}
+		}
+		if grammarAuxAmIs[w] && grammarBareVerbs[next] {
+			if i == 0 || words[i-1] != "i" || next != "good" {
+				return true
+			}
+		}
+		if w == "want" && grammarWantVerbs[next] {
+			return true
+		}
+		if (w == "he" || w == "she") && (next == "don't" || next == "dont" || (next == "don" && i+2 < len(words) && words[i+2] == "t")) {
+			return true
+		}
+		if (w == "didnt" || w == "didn't") && (next == "went" || next == "came" || next == "did" || next == "made" || next == "took" || next == "gave" || next == "ate") {
+			return true
+		}
+		if w == "more" && (next == "better" || next == "easier" || next == "faster") {
+			return true
+		}
+	}
+	return false
+}
+
 func isVagueLearnAnswer(text string) bool {
 	fields := strings.Fields(strings.ToLower(strings.TrimSpace(text)))
 	if len(fields) == 0 || len(fields) > 4 {
@@ -1546,7 +1619,11 @@ Return ONLY valid JSON:
 	}
 
 	jsonShape := `{"npcReply":"...","shouldComplete":false,"coachBreak":false,"upgradeLine":"","coachAside":""}`
-	coachRule := fmt.Sprintf(` COACH BREAK: if their latest line is broken, rambling, or full of fillers, set coachBreak true. upgradeLine is ONE better phrase of at most 12 words in %s. coachAside is 2 short sentences in %s: what landed (or the one miss), then ask them to say upgradeLine out loud. Never list several grammar rules. Never say "great job" when the line was broken. If the line is fluent enough, coachBreak false.`, targetLang.Name, nativeLang.Name)
+	coachRule := fmt.Sprintf(` STRICT GRAMMAR & COACHING GATE (CHECK BEFORE ROLEPLAYING):
+You are a sharp language coach inside this scene. NEVER let broken grammar slide just because you understood the meaning!
+Check the learner's latest line for grammar slips, wrong tense ("yesterday I am go"), missing helper/preposition ("I doing UPI", "I want ask"), or fillers/rambling:
+- Short natural answers ("Yes please", "Iced tea", "By UPI", "Sure") -> fluent! Set coachBreak:false and reply as the character.
+- Unnatural/broken grammar or ramble -> MUST set coachBreak:true, leave npcReply:"", write 2 short sentences in %s in coachAside (acknowledge what they meant, name the one grammar fix, and ask them to repeat upgradeLine), and put ONE crisp, grammatically natural phrase (<= 12 words) in %s in upgradeLine. Never give fake praise when grammar was broken.`, nativeLang.Name, targetLang.Name)
 
 	recallNote := ""
 	if priorUser := recallWeakness(reqData.History, nativeLang, targetLang, reqData.SceneID); priorUser != "" && reqData.TurnCount >= 3 && reqData.TurnCount%3 == 0 {
@@ -1702,8 +1779,8 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 		return runSarvamCoachRehearsal(key, reqData.UserName, rehearsalPhrase, reqData.UserText, reqData.Step, reqData.RehearsalAttempts, nativeLang, targetLang)
 	}
 
-	// A long or filler-stuffed turn is a correction, not a freeze. One short call.
-	if isRambling(reqData.UserText) {
+	// A long, filler-stuffed, or clearly ungrammatical turn triggers one concise Coach correction immediately.
+	if isRambling(reqData.UserText) || needsGrammarUpgrade(reqData.UserText, targetLang, reqData.SceneID) {
 		return runSurgicalUpgrade(key, reqData.UserName, lastNpc, userPrompt, reqData.Step, nativeLang, targetLang)
 	}
 
@@ -1743,13 +1820,17 @@ func callSarvamTurn(key string, reqData TurnRequest) (*TurnResponse, error) {
 func runSurgicalUpgrade(key, userName, lastNpc, spoken string, step int, coachLang, targetLang coachLanguageSpec) (*TurnResponse, error) {
 	learner := learnerNameOrFriend(userName)
 	local := localUpgradeResponse(userName, spoken, step, coachLang)
-	sys := fmt.Sprintf(`You are a human speaking tutor helping %s. The other person said: %q. The learner rambled or stuffed fillers: %q.
-Reply in %s. Exactly 2 short sentences. Sentence 1: the meaning landed, or name the ONE miss. Sentence 2: one upgrade only, "say X instead of Y", where X is at most 12 words in %s. No grammar list. No fake praise.
-Return ONLY JSON: {"coachAside":"...","upgradeLine":"..."}`, learner, lastNpc, spoken, coachLang.Name, targetLang.Name)
+	sys := fmt.Sprintf(`You are a sharp, human %s-speaking tutor helping %s practice fluent %s.
+The other person asked: %q.
+The learner spoke a broken, ungrammatical, or filler-heavy line: %q.
+Fix ONLY ONE high-impact grammar or phrasing mistake cleanly:
+- "coachAside": Write strictly in %s (Devanagari for Hindi words, Latin for quoted %s phrases), max 2 short sentences. Sentence 1: acknowledge their meaning briefly and name the ONE exact fix (e.g. say "I'm paying by UPI" instead of "I doing UPI"). Sentence 2: invite %s to say upgradeLine out loud once cleanly. Never list grammar jargon and never say "great job" for broken grammar.
+- "upgradeLine": ONE natural, 100%% grammatically accurate %s sentence (<= 12 words) answering %q directly.
+Return ONLY valid JSON: {"coachAside":"...","upgradeLine":"..."}`, coachLang.Name, learner, targetLang.Name, lastNpc, spoken, coachLang.Name, targetLang.Name, learner, targetLang.Name, lastNpc)
 	raw, err := callSarvamChat(key, []map[string]string{
 		{"role": "system", "content": sys},
 		{"role": "user", "content": spoken},
-	}, 240)
+	}, 380)
 	if err != nil {
 		return &local, nil
 	}
@@ -1963,7 +2044,7 @@ func localFallbackTurn(reqData TurnRequest) TurnResponse {
 		}
 	}
 
-	if !reqData.FinishSession && isRambling(text) {
+	if !reqData.FinishSession && (isRambling(text) || needsGrammarUpgrade(text, targetSpec, reqData.SceneID)) {
 		return localUpgradeResponse(reqData.UserName, text, reqData.Step, nativeSpec)
 	}
 

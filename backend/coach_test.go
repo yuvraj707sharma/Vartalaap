@@ -273,6 +273,28 @@ func TestCoachLadderRecallAndRamble(t *testing.T) {
 	if strings.Contains(spoken, "Third") {
 		t.Fatalf("clamp should keep two sentences, got %q", spoken)
 	}
+
+	// Broken grammar detector should catch clear errors without false-triggering clean replies
+	for _, bad := range []string{
+		"okok i doing upi",
+		"yesterday i am go to college and build project",
+		"i want ask where metro station",
+		"he don't understand",
+	} {
+		if !needsGrammarUpgrade(bad, coachLanguages["en-IN"], "cafe") {
+			t.Fatalf("expected needsGrammarUpgrade=true for broken line %q", bad)
+		}
+	}
+	for _, okLine := range []string{
+		"Yes, iced tea please.",
+		"I am doing UPI.",
+		"I want to ask about the menu.",
+		"Could I have an iced coffee?",
+	} {
+		if needsGrammarUpgrade(okLine, coachLanguages["en-IN"], "cafe") {
+			t.Fatalf("unexpected needsGrammarUpgrade=true for valid line %q", okLine)
+		}
+	}
 }
 
 func TestGDJudgeModerationAndPlaygroundStore(t *testing.T) {
