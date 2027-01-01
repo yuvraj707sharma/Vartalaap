@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Vartalaap" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#09090C</item>
+        <item name="android:statusBarColor">#09090C</item>
+        <item name="android:navigationBarColor">#09090C</item>
+    </style>
+</resources>

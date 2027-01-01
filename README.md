@@ -5,6 +5,8 @@
   <p>
     <a href="https://vartalaap-tau.vercel.app"><strong>Live Demo (vartalaap-tau.vercel.app)</strong></a>
     &nbsp;·&nbsp;
+    <a href="https://github.com/yuvraj707sharma/Vartalaap/raw/main/releases/vartalaap-android.apk"><strong>Download Android APK</strong></a>
+    &nbsp;·&nbsp;
     <a href="#how-to-use-it">How to Use</a>
     &nbsp;·&nbsp;
     <a href="#single-call-voice--realtime-streaming-pipeline">Architecture</a>
@@ -51,8 +53,19 @@ Millions of Indian students and job seekers understand English or a second langu
 
 **Vartalaap** is a voice-first, multilingual real-world skill gym built with **Go**, **React**, and **Sarvam AI**. Pick your **Mother Tongue** and **Target Speaking Language** across 11 Indian languages + English, step into interactive 3D situations or live debate/public speaking stages, get **word-by-word spoken rescue coaching** whenever you get stuck, and join **City Playground** rooms with AI Judge scoring.
 
-- **Live App:** https://vartalaap-tau.vercel.app
+- **Live Web App:** https://vartalaap-tau.vercel.app
+- **Download Android APK:** [releases/vartalaap-android.apk](https://github.com/yuvraj707sharma/Vartalaap/raw/main/releases/vartalaap-android.apk) *(Source in [`android/`](android))*
 - **Source Code:** https://github.com/yuvraj707sharma/Vartalaap
+
+---
+
+## Vartalaap Android App (Voice-First Mobile Companion)
+
+Want a pure **ChatGPT-Voice-style hands-free mobile experience** with no text clutter? Install **[vartalaap-android.apk](https://github.com/yuvraj707sharma/Vartalaap/raw/main/releases/vartalaap-android.apk)** (`1.45 MB`, Android 8.0+):
+
+- **BYO Keys, Zero Server Needed:** Enter your **Name**, **Mother Tongue** (11 languages), optional **Resume (`PDF`/`TXT`)**, and choose **Sarvam AI** (`sarvam-105b-conversations`) or **Google Gemini** for answers — all voice listening (`saaras:v4`) and soft female replies (`bulbul:v4-flash`) run through your **Sarvam API key**.
+- **Matte-Black 3D Water-Wave Sphere UI:** Minimal pure-voice stage with a reactive blue-and-white water-wave globe and a single **tap-once hands-free** mic button (plus Do Not Disturb + background microphone Foreground Service support).
+- **Duolingo-Style Progression + Mock Interviews:** Automatically greets you by name in your native language, teaches new languages step-by-step from true basics (or calibrates if you already know some) before moving to scenarios, and conducts resume-grounded mock interviews when a resume is uploaded.
 
 ---
 

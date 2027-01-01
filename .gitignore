@@ -9,5 +9,9 @@ backend/vartalaap-backend.exe
 .vercel
 .DS_Store
 
-.vercel
-.env*
+android/.gradle/
+android/local.properties
+android/build/
+android/app/build/
+android/.idea/
+android/*.iml
